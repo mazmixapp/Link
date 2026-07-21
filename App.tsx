@@ -100,6 +100,7 @@ const categoriesData: Category[] = [
 const favoriteTools = [
   { name: 'Gemini', logo: Icons.GeminiIcon, url: 'https://gemini.google.com/' },
   { name: 'Google Flow', logo: Icons.GoogleFXIcon, url: 'https://flow.google/' },
+  { name: 'Google AI Studio', logo: Icons.GoogleAIStudioIcon, url: 'https://aistudio.google.com/apps' },
   { name: 'Suno', logo: Icons.SunoAIIcon, url: 'https://www.suno.ai/' },
   { name: 'Shopee', logo: Icons.ShopeeIcon, url: 'https://shopee.co.th/' },
 ];
@@ -167,7 +168,7 @@ const App: React.FC = () => {
             </div>
           </header>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 text-center">
             {favoriteTools.map((tool) => (
               <a
                 key={tool.name}

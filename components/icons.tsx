@@ -336,3 +336,18 @@ export const GoogleFXIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => 
     </defs>
   </svg>
 );
+
+export const GoogleAIStudioIcon: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
+    <rect width="48" height="48" rx="8" fill="#0F172A"/>
+    <path d="M24 15C19.03 15 15 19.03 15 24C15 28.97 19.03 33 24 33C28.56 33 32.12 30.2 32.84 26H24V22H36.9C37 22.68 37 23.39 37 24.12C37 31.28 32.18 37 24 37C16.82 37 11 31.18 11 24C11 16.82 16.82 11 24 11C27.5 11 30.43 12.28 32.65 14.37L29.17 17.85C27.79 16.53 25.96 15 24 15Z" fill="url(#ai-studio-g-grad)"/>
+    <path d="M35 11C35 13.5 37 15.5 39.5 15.5C37 15.5 35 17.5 35 20C35 17.5 33 15.5 30.5 15.5C33 15.5 35 13.5 35 11Z" fill="#38BDF8"/>
+    <defs>
+      <linearGradient id="ai-studio-g-grad" x1="11" y1="24" x2="37" y2="24" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#38BDF8"/>
+        <stop offset="50%" stopColor="#818CF8"/>
+        <stop offset="100%" stopColor="#C084FC"/>
+      </linearGradient>
+    </defs>
+  </svg>
+);
