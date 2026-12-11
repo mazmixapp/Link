@@ -10,9 +10,34 @@
     <meta name="theme-color" content="#4338ca" />
     <link rel="apple-touch-icon" href="./icon.svg" />
     <script src="https://cdn.tailwindcss.com"></script>
-    <script type="module" crossorigin src="./assets/index-DPnJkFpj.js"></script>
+    <script type="module" crossorigin src="./assets/index-DyB49i3E.js"></script>
   </head>
   <body class="bg-indigo-900">
     <div id="root"></div>
+    <script>
+      (function () {
+        // Only runs when unbuilt source index.html is served directly (e.g. GitHub Pages root '/')
+        var hasUnbuiltEntry = Boolean(document.querySelector('script[src="/index.tsx"]'));
+        if (!hasUnbuiltEntry) return;
+        window.setTimeout(function () {
+          if (window.__APP_MOUNTED__) return;
+          fetch('./docs/index.html', { method: 'HEAD' })
+            .then(function (res) {
+              if (res.ok) {
+                if ('serviceWorker' in navigator) {
+                  navigator.serviceWorker.getRegistrations().then(function (regs) {
+                    regs.forEach(function (r) { r.unregister(); });
+                  }).finally(function () {
+                    window.location.replace('./docs/');
+                  });
+                } else {
+                  window.location.replace('./docs/');
+                }
+              }
+            })
+            .catch(function () {});
+        }, 500);
+      })();
+    </script>
   </body>
 </html>

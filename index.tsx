@@ -8,6 +8,7 @@ import App from './App';
 const container = document.getElementById('root');
 
 if (container) {
+  (window as unknown as { __APP_MOUNTED__?: boolean }).__APP_MOUNTED__ = true;
   const root = ReactDOM.createRoot(container);
   root.render(
     <React.StrictMode>
