@@ -1,13 +1,24 @@
+export type IconConfig =
+  | { type: 'preset'; key: string }
+  | { type: 'emoji'; value: string; bgColor: string }
+  | { type: 'text'; value: string; bgColor: string; textColor?: string }
+  | { type: 'image'; src: string };
 
-import type React from 'react';
-
-export interface Tool {
+export interface ToolItem {
+  id: string;
   name: string;
-  logo: React.FC<React.SVGProps<SVGSVGElement>>;
   url: string;
+  icon: IconConfig;
 }
 
-export interface Category {
+export interface CategoryBox {
+  id: string;
   title: string;
-  tools: Tool[];
+  tools: ToolItem[];
+}
+
+export interface FavoritesBoxData {
+  title: string;
+  subtitle: string;
+  tools: ToolItem[];
 }

@@ -1,117 +1,101 @@
-
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import CategoryCard from './components/CategoryCard';
-import type { Category } from './types';
-import * as Icons from './components/icons';
+import type { CategoryBox, FavoritesBoxData, ToolItem } from './types';
+import { DEFAULT_CATEGORIES, DEFAULT_FAVORITES } from './defaultData';
+import { ToolIconRenderer } from './components/ToolIconRenderer';
+import { ToolEditorModal } from './components/ToolEditorModal';
 
-const categoriesData: Category[] = [
-  {
-    title: 'แชทบอท AI',
-    tools: [
-      { name: 'ChatGPT', logo: Icons.ChatGPTIcon, url: 'https://chat.openai.com/' },
-      { name: 'Gemini', logo: Icons.GeminiIcon, url: 'https://gemini.google.com/' },
-      { name: 'Claude', logo: Icons.ClaudeIcon, url: 'https://claude.ai/' },
-      { name: 'Perplexity', logo: Icons.PerplexityIcon, url: 'https://www.perplexity.ai/' },
-    ],
-  },
-  {
-    title: 'สร้างรูปภาพ',
-    tools: [
-      { name: 'Midjourney', logo: Icons.MidjourneyIcon, url: 'https://www.midjourney.com/' },
-      { name: 'DALL-E 3', logo: Icons.DallE3Icon, url: 'https://openai.com/dall-e-3' },
-      { name: 'Leonardo AI', logo: Icons.LeonardoAIIcon, url: 'https://leonardo.ai/' },
-      { name: 'Ideogram', logo: Icons.IdeogramIcon, url: 'https://ideogram.ai/' },
-    ],
-  },
-  {
-    title: 'สร้างวิดีโอ',
-    tools: [
-      { name: 'Sora', logo: Icons.SoraIcon, url: 'https://openai.com/sora' },
-      { name: 'Pika', logo: Icons.PikaIcon, url: 'https://pika.art/' },
-      { name: 'Runway', logo: Icons.RunwayIcon, url: 'https://runwayml.com/' },
-      { name: 'InVideo AI', logo: Icons.InVideoAIIcon, url: 'https://invideo.io/ai' },
-    ],
-  },
-  {
-    title: 'ผู้ช่วยเขียน AI',
-    tools: [
-      { name: 'Jasper', logo: Icons.JasperIcon, url: 'https://www.jasper.ai/' },
-      { name: 'Copy.ai', logo: Icons.CopyAIIcon, url: 'https://www.copy.ai/' },
-      { name: 'Writesonic', logo: Icons.WritesonicIcon, url: 'https://writesonic.com/' },
-      { name: 'Grammarly', logo: Icons.GrammarlyIcon, url: 'https://www.grammarly.com/' },
-    ],
-  },
-  {
-    title: 'เสียงและดนตรี',
-    tools: [
-      { name: 'ElevenLabs', logo: Icons.ElevenLabsIcon, url: 'https://elevenlabs.io/' },
-      { name: 'Suno', logo: Icons.SunoAIIcon, url: 'https://www.suno.ai/' },
-      { name: 'Udio', logo: Icons.UdioIcon, url: 'https://www.udio.com/' },
-      { name: 'Descript', logo: Icons.DescriptIcon, url: 'https://www.descript.com/' },
-    ],
-  },
-  {
-    title: 'เครื่องมือพรีเซนต์',
-    tools: [
-      { name: 'Gamma', logo: Icons.GammaIcon, url: 'https://gamma.app/' },
-      { name: 'Tome', logo: Icons.TomeIcon, url: 'https://tome.app/' },
-      { name: 'Beautiful.ai', logo: Icons.BeautifulAIIcon, url: 'https://www.beautiful.ai/' },
-      { name: 'Pitch', logo: Icons.PitchIcon, url: 'https://pitch.com/' },
-    ],
-  },
-  {
-    title: 'ประสิทธิภาพและวิจัย',
-    tools: [
-      { name: 'Notion AI', logo: Icons.NotionAIIcon, url: 'https://www.notion.so/product/ai' },
-      { name: 'Fireflies.ai', logo: Icons.FirefliesAIIcon, url: 'https://fireflies.ai/' },
-      { name: 'Consensus', logo: Icons.ConsensusIcon, url: 'https://consensus.app/' },
-      { name: 'Elicit', logo: Icons.ElicitIcon, url: 'https://elicit.com/' },
-    ],
-  },
-  {
-    title: 'การขายและการตลาด',
-    tools: [
-      { name: 'Lavender', logo: Icons.LavenderIcon, url: 'https://www.lavender.ai/' },
-      { name: 'Gong', logo: Icons.GongIcon, url: 'https://www.gong.io/' },
-      { name: 'Clay', logo: Icons.ClayIcon, url: 'https://clay.com/' },
-      { name: 'HubSpot AI', logo: Icons.HubSpotAIIcon, url: 'https://www.hubspot.com/artificial-intelligence' },
-    ],
-  },
-  {
-    title: 'โค้ดและการพัฒนา',
-    tools: [
-      { name: 'GitHub Copilot', logo: Icons.GitHubCopilotIcon, url: 'https://github.com/features/copilot' },
-      { name: 'Tabnine', logo: Icons.TabnineIcon, url: 'https://www.tabnine.com/' },
-      { name: 'Replit', logo: Icons.ReplitIcon, url: 'https://replit.com/' },
-      { name: 'v0 by Vercel', logo: Icons.V0Icon, url: 'https://v0.dev/' },
-    ],
-  },
-  {
-    title: 'แชทบอทบนเว็บ',
-    tools: [
-      { name: 'Intercom', logo: Icons.IntercomIcon, url: 'https://www.intercom.com/' },
-      { name: 'Drift', logo: Icons.DriftIcon, url: 'https://www.drift.com/' },
-      { name: 'Tidio', logo: Icons.TidioIcon, url: 'https://www.tidio.com/' },
-      { name: 'ManyChat', logo: Icons.ManyChatIcon, url: 'https://manychat.com/' },
-    ],
-  },
-];
+const STORAGE_KEY = 'best_ai_tools_custom_data_v1';
 
-const favoriteTools = [
-  { name: 'Gemini', logo: Icons.GeminiIcon, url: 'https://gemini.google.com/' },
-  { name: 'Google Flow', logo: Icons.GoogleFXIcon, url: 'https://flow.google/' },
-  { name: 'Google AI Studio', logo: Icons.GoogleAIStudioIcon, url: 'https://aistudio.google.com/apps' },
-  { name: 'Suno', logo: Icons.SunoAIIcon, url: 'https://www.suno.ai/' },
-  { name: 'Shopee', logo: Icons.ShopeeIcon, url: 'https://shopee.co.th/' },
-];
+interface StoredWorkspaceData {
+  favorites: FavoritesBoxData;
+  categories: CategoryBox[];
+}
+
+function loadStoredData(): StoredWorkspaceData {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      return { favorites: DEFAULT_FAVORITES, categories: DEFAULT_CATEGORIES };
+    }
+    const parsed = JSON.parse(raw) as Partial<StoredWorkspaceData>;
+    if (
+      parsed &&
+      parsed.favorites &&
+      Array.isArray(parsed.favorites.tools) &&
+      Array.isArray(parsed.categories)
+    ) {
+      return {
+        favorites: parsed.favorites,
+        categories: parsed.categories,
+      };
+    }
+  } catch {
+    // Fallback to defaults if storage is corrupted
+  }
+  return { favorites: DEFAULT_FAVORITES, categories: DEFAULT_CATEGORIES };
+}
 
 const Lightning: React.FC = () => (
-    <svg className="absolute top-0 left-0 w-1/2 h-auto text-blue-400 opacity-20 transform -translate-x-1/4 -translate-y-1/4 pointer-events-none" viewBox="0 0 800 800" fill="none" xmlns="http://www.w3.org/2000/svg">
-        <path d="M427 0L250 311H415L322 800L650 254H427L500 0H427Z" fill="currentColor"/>
-    </svg>
-)
+  <svg
+    className="absolute top-0 left-0 w-1/2 h-auto text-blue-400 opacity-20 transform -translate-x-1/4 -translate-y-1/4 pointer-events-none"
+    viewBox="0 0 800 800"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+  >
+    <path d="M427 0L250 311H415L322 800L650 254H427L500 0H427Z" fill="currentColor" />
+  </svg>
+);
+
+type EditingTarget =
+  | { kind: 'favorites'; tool: ToolItem | null }
+  | { kind: 'category'; categoryId: string; tool: ToolItem | null };
 
 const App: React.FC = () => {
+  const initial = loadStoredData();
+  const [favorites, setFavorites] = useState<FavoritesBoxData>(initial.favorites);
+  const [categories, setCategories] = useState<CategoryBox[]>(initial.categories);
+
+  // Edit mode state: either global edit-all or per-box editing
+  const [editAll, setEditAll] = useState(false);
+  const [editingBoxIds, setEditingBoxIds] = useState<Record<string, boolean>>({});
+  const [editorTarget, setEditorTarget] = useState<EditingTarget | null>(null);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
+
+  // Persist to localStorage whenever data changes
+  useEffect(() => {
+    try {
+      const payload: StoredWorkspaceData = { favorites, categories };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore quota errors
+    }
+  }, [favorites, categories]);
+
+  const isFavoritesEditing = editAll || Boolean(editingBoxIds['favorites']);
+
+  const toggleBoxEditing = (boxId: string) => {
+    if (editAll) {
+      setEditAll(false);
+      setEditingBoxIds({});
+      return;
+    }
+    setEditingBoxIds((prev) => ({
+      ...prev,
+      [boxId]: !prev[boxId],
+    }));
+  };
+
+  const toggleEditAll = () => {
+    if (editAll) {
+      setEditAll(false);
+      setEditingBoxIds({});
+    } else {
+      setEditAll(true);
+    }
+  };
+
   const getFormattedDate = () => {
     const today = new Date();
     const year = today.getFullYear();
@@ -127,76 +111,469 @@ const App: React.FC = () => {
     return `${year}/${month}`;
   };
 
+  // --- Favorites Handlers ---
+  const handleSaveFavoriteTool = (savedTool: ToolItem) => {
+    setFavorites((prev) => {
+      const exists = prev.tools.some((t) => t.id === savedTool.id);
+      return {
+        ...prev,
+        tools: exists
+          ? prev.tools.map((t) => (t.id === savedTool.id ? savedTool : t))
+          : [...prev.tools, savedTool],
+      };
+    });
+    setEditorTarget(null);
+  };
+
+  const handleDeleteFavoriteTool = (toolId: string) => {
+    setFavorites((prev) => ({
+      ...prev,
+      tools: prev.tools.filter((t) => t.id !== toolId),
+    }));
+    setEditorTarget(null);
+  };
+
+  const handleMoveFavoriteTool = (index: number, direction: -1 | 1) => {
+    setFavorites((prev) => {
+      const next = [...prev.tools];
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= next.length) return prev;
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIndex, 0, moved);
+      return { ...prev, tools: next };
+    });
+  };
+
+  // --- Category Handlers ---
+  const handleCategoryTitleChange = (categoryId: string, newTitle: string) => {
+    setCategories((prev) =>
+      prev.map((cat) => (cat.id === categoryId ? { ...cat, title: newTitle } : cat))
+    );
+  };
+
+  const handleSaveCategoryTool = (categoryId: string, savedTool: ToolItem) => {
+    setCategories((prev) =>
+      prev.map((cat) => {
+        if (cat.id !== categoryId) return cat;
+        const exists = cat.tools.some((t) => t.id === savedTool.id);
+        return {
+          ...cat,
+          tools: exists
+            ? cat.tools.map((t) => (t.id === savedTool.id ? savedTool : t))
+            : [...cat.tools, savedTool],
+        };
+      })
+    );
+    setEditorTarget(null);
+  };
+
+  const handleDeleteCategoryTool = (categoryId: string, toolId: string) => {
+    setCategories((prev) =>
+      prev.map((cat) =>
+        cat.id === categoryId
+          ? { ...cat, tools: cat.tools.filter((t) => t.id !== toolId) }
+          : cat
+      )
+    );
+    setEditorTarget(null);
+  };
+
+  const handleMoveCategoryTool = (
+    categoryId: string,
+    index: number,
+    direction: -1 | 1
+  ) => {
+    setCategories((prev) =>
+      prev.map((cat) => {
+        if (cat.id !== categoryId) return cat;
+        const next = [...cat.tools];
+        const targetIndex = index + direction;
+        if (targetIndex < 0 || targetIndex >= next.length) return cat;
+        const [moved] = next.splice(index, 1);
+        next.splice(targetIndex, 0, moved);
+        return { ...cat, tools: next };
+      })
+    );
+  };
+
+  const handleAddNewCategoryBox = () => {
+    const newId = `cat-${Date.now()}`;
+    const newCategory: CategoryBox = {
+      id: newId,
+      title: 'หมวดหมู่ใหม่',
+      tools: [],
+    };
+    setCategories((prev) => [...prev, newCategory]);
+    setEditingBoxIds((prev) => ({ ...prev, [newId]: true }));
+  };
+
+  const handleDeleteCategoryBox = (categoryId: string) => {
+    setCategories((prev) => prev.filter((cat) => cat.id !== categoryId));
+  };
+
+  const handleResetDefaults = () => {
+    setFavorites(DEFAULT_FAVORITES);
+    setCategories(DEFAULT_CATEGORIES);
+    setEditAll(false);
+    setEditingBoxIds({});
+    setShowResetConfirm(false);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage error
+    }
+  };
+
+  const modalBoxTitle =
+    editorTarget?.kind === 'favorites'
+      ? favorites.title
+      : editorTarget?.kind === 'category'
+      ? categories.find((c) => c.id === editorTarget.categoryId)?.title || ''
+      : '';
+
   return (
-    <div className="relative min-h-screen bg-gradient-to-br from-blue-500 via-indigo-700 to-purple-900 text-white font-sans overflow-hidden">
+    <div className="relative min-h-screen bg-gradient-to-br from-blue-500 via-indigo-700 to-purple-900 text-white font-sans overflow-x-hidden">
       <Lightning />
-      <div className="absolute top-5 right-5 flex items-center space-x-3">
+
+      {/* Top Right User Profile */}
+      <div className="absolute top-5 right-5 flex items-center space-x-3 z-10">
         <div className="text-right">
           <p className="font-semibold text-sm">SAMAPHON</p>
           <p className="text-xs text-gray-300">Ai share</p>
         </div>
-        <img src="https://picsum.photos/seed/user/40/40" alt="User Avatar" className="w-10 h-10 rounded-full border-2 border-white" />
+        {!avatarError ? (
+          <img
+            src="https://picsum.photos/seed/user/40/40"
+            alt="User Avatar"
+            referrerPolicy="no-referrer"
+            onError={() => setAvatarError(true)}
+            className="w-10 h-10 rounded-full border-2 border-white object-cover"
+          />
+        ) : (
+          <div className="w-10 h-10 rounded-full border-2 border-white bg-indigo-500 flex items-center justify-center font-bold text-sm">
+            SA
+          </div>
+        )}
       </div>
 
-      <main className="container mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="text-center mb-10">
+      <main className="container mx-auto px-4 sm:px-6 lg:px-8 py-12 relative z-0">
+        <div className="text-center mb-8 pt-6 sm:pt-0">
           <span className="inline-block bg-green-400 text-green-900 text-xs font-bold px-4 py-1 rounded-full mb-4">
             อัปเดตล่าสุด: {getFormattedDate()}
           </span>
           <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight">
             เพิ่มประสิทธิภาพการทำงานด้วย
             <br />
-            <span className="text-cyan-300">The Best Ai{'\u00A0\u00A0\u00A0'}{getYearMonth()}</span>
+            <span className="text-cyan-300">
+              The Best Ai{'\u00A0\u00A0\u00A0'}
+              {getYearMonth()}
+            </span>
           </h1>
         </div>
-        
+
+        {/* Workspace Controls Bar */}
+        <div className="flex flex-wrap items-center justify-end gap-2.5 mb-5">
+          <button
+            type="button"
+            onClick={toggleEditAll}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all shadow-md whitespace-nowrap ${
+              editAll
+                ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                : 'bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-sm'
+            }`}
+          >
+            {editAll ? (
+              <>
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+                <span>เสร็จสิ้นการแก้ไข</span>
+              </>
+            ) : (
+              <>
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                </svg>
+                <span>แก้ไขทั้งหมด</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleAddNewCategoryBox}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-sm transition-all shadow-md whitespace-nowrap"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            <span>เพิ่มกล่องใหม่</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowResetConfirm(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold bg-white/10 hover:bg-red-500/30 text-white/90 border border-white/20 backdrop-blur-sm transition-all whitespace-nowrap"
+            title="รีเซ็ตข้อมูลกลับเป็นค่าเริ่มต้น"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>รีเซ็ต</span>
+          </button>
+        </div>
+
         {/* Favorite Box */}
-        <div className="bg-gradient-to-r from-amber-500/20 via-indigo-900/40 to-purple-900/40 border border-amber-400/30 backdrop-blur-md rounded-2xl p-6 mb-8 shadow-xl relative overflow-hidden">
+        <div
+          className={`bg-gradient-to-r from-amber-500/20 via-indigo-900/40 to-purple-900/40 border backdrop-blur-md rounded-2xl p-6 mb-8 shadow-xl relative overflow-hidden transition-all ${
+            isFavoritesEditing ? 'border-amber-400 ring-2 ring-amber-400/60' : 'border-amber-400/30'
+          }`}
+        >
           <div className="absolute top-0 right-0 w-32 h-32 bg-amber-400/10 rounded-full blur-2xl pointer-events-none"></div>
-          
-          <header className="flex justify-between items-center mb-5">
-            <div className="flex items-center space-x-2">
-              <span className="text-2xl">⭐</span>
-              <div>
-                <h2 className="text-xl font-bold text-amber-300">เครื่องมือโปรด (Favorites)</h2>
-                <p className="text-xs text-gray-300">เข้าถึงด่วนสำหรับเครื่องมือที่ใช้งานบ่อยที่สุด</p>
-              </div>
+
+          <header className="flex flex-wrap justify-between items-center gap-3 mb-5">
+            <div className="flex items-center space-x-3 flex-1 min-w-0">
+              <span className="text-2xl shrink-0">⭐</span>
+              {isFavoritesEditing ? (
+                <div className="flex-1 min-w-0 space-y-1.5 max-w-md">
+                  <input
+                    type="text"
+                    value={favorites.title}
+                    onChange={(e) =>
+                      setFavorites((prev) => ({ ...prev, title: e.target.value }))
+                    }
+                    placeholder="ชื่อหัวข้อกล่องโปรด"
+                    aria-label="แก้ไขชื่อหัวข้อกล่องโปรด"
+                    className="w-full px-3 py-1.5 rounded-lg bg-white/15 border border-amber-300/60 text-lg font-bold text-amber-200 placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                  <input
+                    type="text"
+                    value={favorites.subtitle}
+                    onChange={(e) =>
+                      setFavorites((prev) => ({ ...prev, subtitle: e.target.value }))
+                    }
+                    placeholder="คำอธิบายย่อย"
+                    aria-label="แก้ไขคำอธิบายกล่องโปรด"
+                    className="w-full px-3 py-1 rounded-lg bg-white/10 border border-white/20 text-xs text-gray-200 placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                </div>
+              ) : (
+                <div className="min-w-0">
+                  <h2 className="text-xl font-bold text-amber-300 truncate">{favorites.title}</h2>
+                  <p className="text-xs text-gray-300 truncate">{favorites.subtitle}</p>
+                </div>
+              )}
             </div>
-            <div className="flex space-x-1">
-              <span className="w-2 h-2 bg-amber-400 rounded-full animate-ping"></span>
-              <span className="w-2 h-2 bg-amber-400 rounded-full"></span>
-            </div>
+
+            <button
+              type="button"
+              onClick={() => toggleBoxEditing('favorites')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                isFavoritesEditing
+                  ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                  : 'bg-white/15 text-amber-200 hover:bg-white/25 border border-white/15'
+              }`}
+              aria-label={isFavoritesEditing ? 'เสร็จสิ้นการแก้ไข Favorites' : 'แก้ไขกล่อง Favorites'}
+            >
+              {isFavoritesEditing ? (
+                <>
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <span>เสร็จสิ้น</span>
+                </>
+              ) : (
+                <>
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                  </svg>
+                  <span>แก้ไข</span>
+                </>
+              )}
+            </button>
           </header>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 text-center">
-            {favoriteTools.map((tool) => (
-              <a
-                key={tool.name}
-                href={tool.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex flex-col items-center justify-start p-4 bg-white/10 hover:bg-white/20 border border-white/10 hover:border-amber-400/50 rounded-xl transition-all duration-300 transform hover:scale-105 hover:shadow-lg hover:shadow-amber-500/10 group"
-                aria-label={`Visit ${tool.name} website`}
-              >
-                <div className="relative mb-3 transform transition-transform group-hover:scale-110">
-                  <tool.logo className="w-14 h-14 drop-shadow-md" />
-                  <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-3 w-3 bg-amber-500"></span>
-                  </span>
+            {favorites.tools.map((tool, index) =>
+              isFavoritesEditing ? (
+                <div
+                  key={tool.id}
+                  className="relative flex flex-col items-center justify-start p-4 bg-white/15 border border-amber-300/40 rounded-xl group"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteFavoriteTool(tool.id)}
+                    className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow z-10"
+                    title={`ลบ ${tool.name}`}
+                    aria-label={`ลบ ${tool.name}`}
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEditorTarget({ kind: 'favorites', tool })}
+                    className="flex flex-col items-center w-full focus:outline-none"
+                    title={`แก้ไข ${tool.name}`}
+                  >
+                    <div className="relative mb-3">
+                      <ToolIconRenderer icon={tool.icon} name={tool.name} className="w-14 h-14 drop-shadow-md" />
+                      <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shadow">
+                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                        </svg>
+                      </span>
+                    </div>
+                    <span className="text-sm font-semibold text-white group-hover:text-amber-300 transition-colors duration-200 truncate w-full">
+                      {tool.name}
+                    </span>
+                  </button>
+
+                  <div className="flex items-center justify-center gap-1.5 mt-2">
+                    <button
+                      type="button"
+                      disabled={index === 0}
+                      onClick={() => handleMoveFavoriteTool(index, -1)}
+                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs"
+                      title="เลื่อนซ้าย"
+                      aria-label="เลื่อนซ้าย"
+                    >
+                      ←
+                    </button>
+                    <button
+                      type="button"
+                      disabled={index === favorites.tools.length - 1}
+                      onClick={() => handleMoveFavoriteTool(index, 1)}
+                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs"
+                      title="เลื่อนขวา"
+                      aria-label="เลื่อนขวา"
+                    >
+                      →
+                    </button>
+                  </div>
                 </div>
-                <span className="text-sm font-semibold text-white group-hover:text-amber-300 transition-colors duration-200">{tool.name}</span>
-              </a>
-            ))}
+              ) : (
+                <a
+                  key={tool.id}
+                  href={tool.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex flex-col items-center justify-start p-4 bg-white/10 hover:bg-white/20 border border-white/10 hover:border-amber-400/50 rounded-xl transition-all duration-300 transform hover:scale-105 hover:shadow-lg hover:shadow-amber-500/10 group"
+                  aria-label={`Visit ${tool.name} website`}
+                >
+                  <div className="relative mb-3 transform transition-transform group-hover:scale-110">
+                    <ToolIconRenderer icon={tool.icon} name={tool.name} className="w-14 h-14 drop-shadow-md" />
+                  </div>
+                  <span className="text-sm font-semibold text-white group-hover:text-amber-300 transition-colors duration-200 break-words w-full">
+                    {tool.name}
+                  </span>
+                </a>
+              )
+            )}
+
+            {isFavoritesEditing && (
+              <button
+                type="button"
+                onClick={() => setEditorTarget({ kind: 'favorites', tool: null })}
+                className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-dashed border-amber-300/60 bg-amber-400/10 hover:bg-amber-400/20 text-amber-200 transition-colors min-h-[126px]"
+              >
+                <svg className="w-8 h-8 mb-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+                <span className="text-xs font-semibold">เพิ่มเครื่องมือโปรด</span>
+              </button>
+            )}
           </div>
         </div>
 
+        {/* Category Boxes Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {categoriesData.map((category) => (
-            <CategoryCard key={category.title} category={category} />
+          {categories.map((category) => (
+            <CategoryCard
+              key={category.id}
+              category={category}
+              isEditing={editAll || Boolean(editingBoxIds[category.id])}
+              canDeleteBox={categories.length > 1}
+              onToggleEdit={() => toggleBoxEditing(category.id)}
+              onTitleChange={(newTitle) => handleCategoryTitleChange(category.id, newTitle)}
+              onEditTool={(tool) =>
+                setEditorTarget({ kind: 'category', categoryId: category.id, tool })
+              }
+              onAddTool={() =>
+                setEditorTarget({ kind: 'category', categoryId: category.id, tool: null })
+              }
+              onDeleteTool={(toolId) => handleDeleteCategoryTool(category.id, toolId)}
+              onMoveTool={(index, dir) => handleMoveCategoryTool(category.id, index, dir)}
+              onDeleteBox={() => handleDeleteCategoryBox(category.id)}
+            />
           ))}
         </div>
       </main>
+
+      {/* Tool Editor Modal */}
+      <ToolEditorModal
+        isOpen={editorTarget !== null}
+        boxTitle={modalBoxTitle}
+        initialTool={editorTarget?.tool ?? null}
+        onClose={() => setEditorTarget(null)}
+        onSave={(savedTool) => {
+          if (!editorTarget) return;
+          if (editorTarget.kind === 'favorites') {
+            handleSaveFavoriteTool(savedTool);
+          } else {
+            handleSaveCategoryTool(editorTarget.categoryId, savedTool);
+          }
+        }}
+        onDelete={(toolId) => {
+          if (!editorTarget) return;
+          if (editorTarget.kind === 'favorites') {
+            handleDeleteFavoriteTool(toolId);
+          } else {
+            handleDeleteCategoryTool(editorTarget.categoryId, toolId);
+          }
+        }}
+      />
+
+      {/* Reset Confirmation Modal */}
+      {showResetConfirm && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4"
+          onClick={() => setShowResetConfirm(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-confirm-title"
+        >
+          <div
+            className="w-full max-w-sm bg-white text-slate-900 rounded-2xl shadow-2xl p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 id="reset-confirm-title" className="text-lg font-bold text-slate-900">
+              รีเซ็ตข้อมูลกลับเป็นค่าเริ่มต้น?
+            </h3>
+            <p className="text-sm text-slate-600">
+              ชื่อหัวข้อ ไอคอน และลิงก์ที่คุณแก้ไขหรือเพิ่มไว้ทั้งหมดจะถูกคืนค่าเป็นรายการเริ่มต้น
+            </p>
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowResetConfirm(false)}
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={handleResetDefaults}
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700 transition-colors"
+              >
+                ยืนยันการรีเซ็ต
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
