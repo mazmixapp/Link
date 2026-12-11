@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import CategoryCard from './components/CategoryCard';
-import type { CategoryBox, FavoritesBoxData, ToolItem } from './types';
+import type { CategoryBox, FavoritesBoxData, IconConfig, ToolItem } from './types';
 import { DEFAULT_CATEGORIES, DEFAULT_FAVORITES } from './defaultData';
 import { ToolIconRenderer } from './components/ToolIconRenderer';
 import { ToolEditorModal } from './components/ToolEditorModal';
@@ -10,6 +10,51 @@ const STORAGE_KEY = 'best_ai_tools_custom_data_v1';
 interface StoredWorkspaceData {
   favorites: FavoritesBoxData;
   categories: CategoryBox[];
+}
+
+function isSafeHttpUrl(url: string): boolean {
+  return /^https?:\/\//i.test(url.trim());
+}
+
+function isValidIconConfig(icon: unknown): icon is IconConfig {
+  if (!icon || typeof icon !== 'object') return false;
+  const candidate = icon as Record<string, unknown>;
+  if (candidate.type === 'preset') return typeof candidate.key === 'string';
+  if (candidate.type === 'emoji') {
+    return typeof candidate.value === 'string' && typeof candidate.bgColor === 'string';
+  }
+  if (candidate.type === 'text') {
+    return typeof candidate.value === 'string' && typeof candidate.bgColor === 'string';
+  }
+  if (candidate.type === 'image') {
+    return (
+      typeof candidate.src === 'string' &&
+      (/^https?:\/\//i.test(candidate.src) || /^data:image\//i.test(candidate.src))
+    );
+  }
+  return false;
+}
+
+function sanitizeToolsList(rawTools: unknown): ToolItem[] | null {
+  if (!Array.isArray(rawTools)) return null;
+  const sanitized: ToolItem[] = [];
+  for (const item of rawTools) {
+    if (!item || typeof item !== 'object') return null;
+    const t = item as Record<string, unknown>;
+    if (typeof t.name !== 'string' || typeof t.url !== 'string' || !isSafeHttpUrl(t.url)) {
+      return null;
+    }
+    const icon: IconConfig = isValidIconConfig(t.icon)
+      ? t.icon
+      : { type: 'text', value: t.name.trim().slice(0, 2).toUpperCase() || 'AI', bgColor: '#4F46E5' };
+    sanitized.push({
+      id: typeof t.id === 'string' && t.id ? t.id : `tool-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: t.name.trim() || 'Untitled',
+      url: t.url.trim(),
+      icon,
+    });
+  }
+  return sanitized;
 }
 
 function loadStoredData(): StoredWorkspaceData {
@@ -62,6 +107,8 @@ const App: React.FC = () => {
   const [editorTarget, setEditorTarget] = useState<EditingTarget | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   // Persist to localStorage whenever data changes
   useEffect(() => {
@@ -72,6 +119,12 @@ const App: React.FC = () => {
       // Ignore quota errors
     }
   }, [favorites, categories]);
+
+  useEffect(() => {
+    if (!statusNotice) return;
+    const timer = window.setTimeout(() => setStatusNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [statusNotice]);
 
   const isFavoritesEditing = editAll || Boolean(editingBoxIds['favorites']);
 
@@ -222,6 +275,98 @@ const App: React.FC = () => {
     } catch {
       // Ignore storage error
     }
+    setStatusNotice({ type: 'success', message: 'รีเซ็ตข้อมูลกลับเป็นค่าเริ่มต้นแล้ว' });
+  };
+
+  const handleExportData = () => {
+    try {
+      const exportPayload = {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        favorites,
+        categories,
+      };
+      const jsonString = JSON.stringify(exportPayload, null, 2);
+      const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const today = new Date();
+      const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      link.href = url;
+      link.download = `best-ai-tools-${dateStr}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setStatusNotice({ type: 'success', message: 'ส่งออกไฟล์ข้อมูล (.json) เรียบร้อยแล้ว' });
+    } catch {
+      setStatusNotice({ type: 'error', message: 'ไม่สามารถส่งออกไฟล์ได้ กรุณาลองใหม่อีกครั้ง' });
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+
+      if (!parsed || typeof parsed !== 'object') {
+        throw new Error('Invalid format');
+      }
+
+      const rawFav = parsed.favorites as Record<string, unknown> | undefined;
+      const rawCats = parsed.categories;
+
+      if (!rawFav || typeof rawFav !== 'object' || !Array.isArray(rawCats)) {
+        throw new Error('Missing favorites or categories');
+      }
+
+      const favTools = sanitizeToolsList(rawFav.tools);
+      if (!favTools) {
+        throw new Error('Invalid favorites tools');
+      }
+
+      const nextFavorites: FavoritesBoxData = {
+        title: typeof rawFav.title === 'string' && rawFav.title.trim() ? rawFav.title : DEFAULT_FAVORITES.title,
+        subtitle: typeof rawFav.subtitle === 'string' ? rawFav.subtitle : DEFAULT_FAVORITES.subtitle,
+        tools: favTools,
+      };
+
+      const nextCategories: CategoryBox[] = [];
+      for (const item of rawCats) {
+        if (!item || typeof item !== 'object') {
+          throw new Error('Invalid category');
+        }
+        const cat = item as Record<string, unknown>;
+        const catTools = sanitizeToolsList(cat.tools);
+        if (!catTools || typeof cat.title !== 'string') {
+          throw new Error('Invalid category tools');
+        }
+        nextCategories.push({
+          id: typeof cat.id === 'string' && cat.id ? cat.id : `cat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          title: cat.title.trim() || 'หมวดหมู่',
+          tools: catTools,
+        });
+      }
+
+      if (nextCategories.length === 0) {
+        throw new Error('Empty categories');
+      }
+
+      setFavorites(nextFavorites);
+      setCategories(nextCategories);
+      setEditAll(false);
+      setEditingBoxIds({});
+      setStatusNotice({ type: 'success', message: 'นำเข้าข้อมูลเรียบร้อยแล้ว' });
+    } catch {
+      setStatusNotice({
+        type: 'error',
+        message: 'ไฟล์ไม่ถูกต้อง กรุณาเลือกไฟล์ .json ที่ส่งออกจากหน้าเว็บนี้',
+      });
+    }
   };
 
   const modalBoxTitle =
@@ -312,6 +457,39 @@ const App: React.FC = () => {
 
           <button
             type="button"
+            onClick={handleExportData}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-sm transition-all shadow-md whitespace-nowrap"
+            title="บันทึกข้อมูลทั้งหมดเป็นไฟล์ .json เพื่อนำไปใช้เครื่องอื่น"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4" />
+            </svg>
+            <span>ส่งออกข้อมูล</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold bg-white/15 hover:bg-white/25 text-white border border-white/25 backdrop-blur-sm transition-all shadow-md whitespace-nowrap"
+            title="นำเข้าข้อมูลจากไฟล์ .json"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 10l-4-4m0 0L8 10m4-4v12" />
+            </svg>
+            <span>นำเข้าข้อมูล</span>
+          </button>
+
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleImportFile}
+            className="hidden"
+            aria-label="นำเข้าไฟล์ข้อมูล JSON"
+          />
+
+          <button
+            type="button"
             onClick={() => setShowResetConfirm(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold bg-white/10 hover:bg-red-500/30 text-white/90 border border-white/20 backdrop-blur-sm transition-all whitespace-nowrap"
             title="รีเซ็ตข้อมูลกลับเป็นค่าเริ่มต้น"
@@ -322,6 +500,27 @@ const App: React.FC = () => {
             <span>รีเซ็ต</span>
           </button>
         </div>
+
+        {statusNotice && (
+          <div
+            role="status"
+            className={`mb-5 px-4 py-3 rounded-xl border text-sm font-semibold flex items-center justify-between gap-3 backdrop-blur-md shadow-md ${
+              statusNotice.type === 'success'
+                ? 'bg-emerald-500/20 border-emerald-300/40 text-emerald-100'
+                : 'bg-red-500/25 border-red-300/50 text-red-100'
+            }`}
+          >
+            <span>{statusNotice.message}</span>
+            <button
+              type="button"
+              onClick={() => setStatusNotice(null)}
+              className="text-white/80 hover:text-white text-xs px-2 py-1 rounded-lg hover:bg-white/10"
+              aria-label="ปิดการแจ้งเตือน"
+            >
+              ปิด
+            </button>
+          </div>
+        )}
 
         {/* Favorite Box */}
         <div
