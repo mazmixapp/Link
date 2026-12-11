@@ -1,0 +1,16 @@
+{
+  "name": "The Best AI Tools",
+  "short_name": "AI Tools",
+  "description": "A curated list of the best AI tools for various tasks.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#1e1b4b",
+  "theme_color": "#4338ca",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
