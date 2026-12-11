@@ -1,15 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
 import CategoryCard from './components/CategoryCard';
-import type { CategoryBox, FavoritesBoxData, IconConfig, ToolItem } from './types';
-import { DEFAULT_CATEGORIES, DEFAULT_FAVORITES } from './defaultData';
+import type { CategoryBox, FavoritesBoxData, IconConfig, PromptItem, PromptsBoxData, ToolItem } from './types';
+import { DEFAULT_CATEGORIES, DEFAULT_FAVORITES, DEFAULT_PROMPTS } from './defaultData';
 import { ToolIconRenderer } from './components/ToolIconRenderer';
 import { ToolEditorModal } from './components/ToolEditorModal';
+import { PromptModal } from './components/PromptModal';
 
 const STORAGE_KEY = 'best_ai_tools_custom_data_v1';
 
 interface StoredWorkspaceData {
   favorites: FavoritesBoxData;
   categories: CategoryBox[];
+  promptsBox: PromptsBoxData;
 }
 
 function isSafeHttpUrl(url: string): boolean {
@@ -57,11 +59,31 @@ function sanitizeToolsList(rawTools: unknown): ToolItem[] | null {
   return sanitized;
 }
 
+function sanitizePromptsList(rawPrompts: unknown): PromptItem[] | null {
+  if (!Array.isArray(rawPrompts)) return null;
+  const sanitized: PromptItem[] = [];
+  for (const item of rawPrompts) {
+    if (!item || typeof item !== 'object') return null;
+    const p = item as Record<string, unknown>;
+    if (typeof p.name !== 'string') return null;
+    const icon: IconConfig = isValidIconConfig(p.icon)
+      ? p.icon
+      : { type: 'emoji', value: '📝', bgColor: '#4F46E5' };
+    sanitized.push({
+      id: typeof p.id === 'string' && p.id ? p.id : `prompt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: p.name.trim() || 'Prompt',
+      content: typeof p.content === 'string' ? p.content : '',
+      icon,
+    });
+  }
+  return sanitized;
+}
+
 function loadStoredData(): StoredWorkspaceData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return { favorites: DEFAULT_FAVORITES, categories: DEFAULT_CATEGORIES };
+      return { favorites: DEFAULT_FAVORITES, categories: DEFAULT_CATEGORIES, promptsBox: DEFAULT_PROMPTS };
     }
     const parsed = JSON.parse(raw) as Partial<StoredWorkspaceData>;
     if (
@@ -70,15 +92,20 @@ function loadStoredData(): StoredWorkspaceData {
       Array.isArray(parsed.favorites.tools) &&
       Array.isArray(parsed.categories)
     ) {
+      const validPromptsBox =
+        parsed.promptsBox && Array.isArray(parsed.promptsBox.prompts)
+          ? parsed.promptsBox
+          : DEFAULT_PROMPTS;
       return {
         favorites: parsed.favorites,
         categories: parsed.categories,
+        promptsBox: validPromptsBox,
       };
     }
   } catch {
     // Fallback to defaults if storage is corrupted
   }
-  return { favorites: DEFAULT_FAVORITES, categories: DEFAULT_CATEGORIES };
+  return { favorites: DEFAULT_FAVORITES, categories: DEFAULT_CATEGORIES, promptsBox: DEFAULT_PROMPTS };
 }
 
 const Lightning: React.FC = () => (
@@ -100,11 +127,16 @@ const App: React.FC = () => {
   const initial = loadStoredData();
   const [favorites, setFavorites] = useState<FavoritesBoxData>(initial.favorites);
   const [categories, setCategories] = useState<CategoryBox[]>(initial.categories);
+  const [promptsBox, setPromptsBox] = useState<PromptsBoxData>(initial.promptsBox);
 
   // Edit mode state: either global edit-all or per-box editing
   const [editAll, setEditAll] = useState(false);
   const [editingBoxIds, setEditingBoxIds] = useState<Record<string, boolean>>({});
   const [editorTarget, setEditorTarget] = useState<EditingTarget | null>(null);
+  const [promptTarget, setPromptTarget] = useState<{ isOpen: boolean; prompt: PromptItem | null }>({
+    isOpen: false,
+    prompt: null,
+  });
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -113,12 +145,12 @@ const App: React.FC = () => {
   // Persist to localStorage whenever data changes
   useEffect(() => {
     try {
-      const payload: StoredWorkspaceData = { favorites, categories };
+      const payload: StoredWorkspaceData = { favorites, categories, promptsBox };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore quota errors
     }
-  }, [favorites, categories]);
+  }, [favorites, categories, promptsBox]);
 
   useEffect(() => {
     if (!statusNotice) return;
@@ -127,6 +159,7 @@ const App: React.FC = () => {
   }, [statusNotice]);
 
   const isFavoritesEditing = editAll || Boolean(editingBoxIds['favorites']);
+  const isPromptsEditing = editAll || Boolean(editingBoxIds['prompts']);
 
   const toggleBoxEditing = (boxId: string) => {
     if (editAll) {
@@ -264,9 +297,44 @@ const App: React.FC = () => {
     setCategories((prev) => prev.filter((cat) => cat.id !== categoryId));
   };
 
+  // --- Prompts Handlers ---
+  const handleSavePrompt = (savedPrompt: PromptItem) => {
+    setPromptsBox((prev) => {
+      const exists = prev.prompts.some((p) => p.id === savedPrompt.id);
+      return {
+        ...prev,
+        prompts: exists
+          ? prev.prompts.map((p) => (p.id === savedPrompt.id ? savedPrompt : p))
+          : [...prev.prompts, savedPrompt],
+      };
+    });
+    setPromptTarget({ isOpen: false, prompt: null });
+    setStatusNotice({ type: 'success', message: `บันทึก Prompt "${savedPrompt.name}" เรียบร้อยแล้ว` });
+  };
+
+  const handleDeletePrompt = (promptId: string) => {
+    setPromptsBox((prev) => ({
+      ...prev,
+      prompts: prev.prompts.filter((p) => p.id !== promptId),
+    }));
+    setPromptTarget({ isOpen: false, prompt: null });
+  };
+
+  const handleMovePrompt = (index: number, direction: -1 | 1) => {
+    setPromptsBox((prev) => {
+      const next = [...prev.prompts];
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= next.length) return prev;
+      const [moved] = next.splice(index, 1);
+      next.splice(targetIndex, 0, moved);
+      return { ...prev, prompts: next };
+    });
+  };
+
   const handleResetDefaults = () => {
     setFavorites(DEFAULT_FAVORITES);
     setCategories(DEFAULT_CATEGORIES);
+    setPromptsBox(DEFAULT_PROMPTS);
     setEditAll(false);
     setEditingBoxIds({});
     setShowResetConfirm(false);
@@ -285,6 +353,7 @@ const App: React.FC = () => {
         exportedAt: new Date().toISOString(),
         favorites,
         categories,
+        promptsBox,
       };
       const jsonString = JSON.stringify(exportPayload, null, 2);
       const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
@@ -356,8 +425,29 @@ const App: React.FC = () => {
         throw new Error('Empty categories');
       }
 
+      let nextPromptsBox = promptsBox;
+      if (parsed.promptsBox && typeof parsed.promptsBox === 'object') {
+        const rawPromptsObj = parsed.promptsBox as Record<string, unknown>;
+        const importedPrompts = sanitizePromptsList(rawPromptsObj.prompts);
+        if (!importedPrompts) {
+          throw new Error('Invalid prompts');
+        }
+        nextPromptsBox = {
+          title:
+            typeof rawPromptsObj.title === 'string' && rawPromptsObj.title.trim()
+              ? rawPromptsObj.title
+              : DEFAULT_PROMPTS.title,
+          subtitle:
+            typeof rawPromptsObj.subtitle === 'string'
+              ? rawPromptsObj.subtitle
+              : DEFAULT_PROMPTS.subtitle,
+          prompts: importedPrompts,
+        };
+      }
+
       setFavorites(nextFavorites);
       setCategories(nextCategories);
+      setPromptsBox(nextPromptsBox);
       setEditAll(false);
       setEditingBoxIds({});
       setStatusNotice({ type: 'success', message: 'นำเข้าข้อมูลเรียบร้อยแล้ว' });
@@ -687,6 +777,181 @@ const App: React.FC = () => {
           </div>
         </div>
 
+        {/* Prompts Collection Box */}
+        <div
+          className={`bg-gradient-to-r from-cyan-500/20 via-indigo-900/40 to-blue-900/40 border backdrop-blur-md rounded-2xl p-6 mb-8 shadow-xl relative overflow-hidden transition-all ${
+            isPromptsEditing ? 'border-cyan-300 ring-2 ring-cyan-300/60' : 'border-cyan-400/30'
+          }`}
+        >
+          <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-400/10 rounded-full blur-2xl pointer-events-none"></div>
+
+          <header className="flex flex-wrap justify-between items-center gap-3 mb-5">
+            <div className="flex items-center space-x-3 flex-1 min-w-0">
+              <span className="text-2xl shrink-0">💬</span>
+              {isPromptsEditing ? (
+                <div className="flex-1 min-w-0 space-y-1.5 max-w-md">
+                  <input
+                    type="text"
+                    value={promptsBox.title}
+                    onChange={(e) =>
+                      setPromptsBox((prev) => ({ ...prev, title: e.target.value }))
+                    }
+                    placeholder="ชื่อหัวข้อกล่องรวม Prompt"
+                    aria-label="แก้ไขชื่อหัวข้อกล่องรวม Prompt"
+                    className="w-full px-3 py-1.5 rounded-lg bg-white/15 border border-cyan-300/60 text-lg font-bold text-cyan-200 placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                  />
+                  <input
+                    type="text"
+                    value={promptsBox.subtitle}
+                    onChange={(e) =>
+                      setPromptsBox((prev) => ({ ...prev, subtitle: e.target.value }))
+                    }
+                    placeholder="คำอธิบายย่อย"
+                    aria-label="แก้ไขคำอธิบายกล่องรวม Prompt"
+                    className="w-full px-3 py-1 rounded-lg bg-white/10 border border-white/20 text-xs text-gray-200 placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                  />
+                </div>
+              ) : (
+                <div className="min-w-0">
+                  <h2 className="text-xl font-bold text-cyan-300 truncate">{promptsBox.title}</h2>
+                  <p className="text-xs text-gray-300 truncate">{promptsBox.subtitle}</p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPromptTarget({ isOpen: true, prompt: null })}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-cyan-400/20 hover:bg-cyan-400/30 text-cyan-200 border border-cyan-300/30 transition-colors whitespace-nowrap"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+                <span>เพิ่ม Prompt</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => toggleBoxEditing('prompts')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                  isPromptsEditing
+                    ? 'bg-cyan-400 text-slate-950 hover:bg-cyan-300'
+                    : 'bg-white/15 text-cyan-200 hover:bg-white/25 border border-white/15'
+                }`}
+                aria-label={isPromptsEditing ? 'เสร็จสิ้นการแก้ไขกล่องรวม Prompt' : 'แก้ไขกล่องรวม Prompt'}
+              >
+                {isPromptsEditing ? (
+                  <>
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span>เสร็จสิ้น</span>
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                    </svg>
+                    <span>แก้ไข</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </header>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 text-center">
+            {promptsBox.prompts.map((prompt, index) =>
+              isPromptsEditing ? (
+                <div
+                  key={prompt.id}
+                  className="relative flex flex-col items-center justify-start p-4 bg-white/15 border border-cyan-300/40 rounded-xl group"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePrompt(prompt.id)}
+                    className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow z-10"
+                    title={`ลบ ${prompt.name}`}
+                    aria-label={`ลบ ${prompt.name}`}
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPromptTarget({ isOpen: true, prompt })}
+                    className="flex flex-col items-center w-full focus:outline-none"
+                    title={`เปิดแก้ไข ${prompt.name}`}
+                  >
+                    <div className="relative mb-3">
+                      <ToolIconRenderer icon={prompt.icon} name={prompt.name} className="w-14 h-14 drop-shadow-md" />
+                      <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-cyan-400 text-slate-950 flex items-center justify-center shadow">
+                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                        </svg>
+                      </span>
+                    </div>
+                    <span className="text-sm font-semibold text-white group-hover:text-cyan-300 transition-colors duration-200 truncate w-full">
+                      {prompt.name}
+                    </span>
+                  </button>
+
+                  <div className="flex items-center justify-center gap-1.5 mt-2">
+                    <button
+                      type="button"
+                      disabled={index === 0}
+                      onClick={() => handleMovePrompt(index, -1)}
+                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs"
+                      title="เลื่อนซ้าย"
+                      aria-label="เลื่อนซ้าย"
+                    >
+                      ←
+                    </button>
+                    <button
+                      type="button"
+                      disabled={index === promptsBox.prompts.length - 1}
+                      onClick={() => handleMovePrompt(index, 1)}
+                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs"
+                      title="เลื่อนขวา"
+                      aria-label="เลื่อนขวา"
+                    >
+                      →
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  key={prompt.id}
+                  type="button"
+                  onClick={() => setPromptTarget({ isOpen: true, prompt })}
+                  className="flex flex-col items-center justify-start p-4 bg-white/10 hover:bg-white/20 border border-white/10 hover:border-cyan-400/50 rounded-xl transition-all duration-300 transform hover:scale-105 hover:shadow-lg hover:shadow-cyan-500/10 group text-center focus:outline-none focus:ring-2 focus:ring-cyan-400"
+                  aria-label={`เปิด Prompt ${prompt.name}`}
+                >
+                  <div className="relative mb-3 transform transition-transform group-hover:scale-110">
+                    <ToolIconRenderer icon={prompt.icon} name={prompt.name} className="w-14 h-14 drop-shadow-md" />
+                  </div>
+                  <span className="text-sm font-semibold text-white group-hover:text-cyan-300 transition-colors duration-200 break-words w-full">
+                    {prompt.name}
+                  </span>
+                </button>
+              )
+            )}
+
+            <button
+              type="button"
+              onClick={() => setPromptTarget({ isOpen: true, prompt: null })}
+              className="flex flex-col items-center justify-center p-4 rounded-xl border-2 border-dashed border-cyan-300/60 bg-cyan-400/10 hover:bg-cyan-400/20 text-cyan-200 transition-colors min-h-[126px]"
+            >
+              <svg className="w-8 h-8 mb-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              <span className="text-xs font-semibold">เพิ่ม Prompt</span>
+            </button>
+          </div>
+        </div>
+
         {/* Category Boxes Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {categories.map((category) => (
@@ -733,6 +998,16 @@ const App: React.FC = () => {
             handleDeleteCategoryTool(editorTarget.categoryId, toolId);
           }
         }}
+      />
+
+      {/* Prompt Viewer & Editor Modal */}
+      <PromptModal
+        isOpen={promptTarget.isOpen}
+        boxTitle={promptsBox.title}
+        initialPrompt={promptTarget.prompt}
+        onClose={() => setPromptTarget({ isOpen: false, prompt: null })}
+        onSave={handleSavePrompt}
+        onDelete={handleDeletePrompt}
       />
 
       {/* Reset Confirmation Modal */}

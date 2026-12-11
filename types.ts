@@ -22,3 +22,16 @@ export interface FavoritesBoxData {
   subtitle: string;
   tools: ToolItem[];
 }
+
+export interface PromptItem {
+  id: string;
+  name: string;
+  content: string;
+  icon: IconConfig;
+}
+
+export interface PromptsBoxData {
+  title: string;
+  subtitle: string;
+  prompts: PromptItem[];
+}

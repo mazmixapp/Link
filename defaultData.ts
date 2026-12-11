@@ -1,4 +1,46 @@
-import type { CategoryBox, FavoritesBoxData } from './types';
+import type { CategoryBox, FavoritesBoxData, PromptsBoxData } from './types';
+
+export const DEFAULT_PROMPTS: PromptsBoxData = {
+  title: 'รวม Prompt',
+  subtitle: 'กดที่ไอคอนเพื่อดู คัดลอก แก้ไข และบันทึกเนื้อหา Prompt',
+  prompts: [
+    {
+      id: 'prompt-summary',
+      name: 'สรุปเนื้อหาสำคัญ',
+      icon: { type: 'emoji', value: '📝', bgColor: '#4F46E5' },
+      content:
+        'ช่วยสรุปเนื้อหาต่อไปนี้ให้เข้าใจง่าย กระชับ เป็นข้อๆ พร้อมประเด็นสำคัญและสิ่งที่ควรทำต่อ (Action Items):\n\n[วางเนื้อหาที่นี่]',
+    },
+    {
+      id: 'prompt-content',
+      name: 'เขียนโพสต์คอนเทนต์',
+      icon: { type: 'emoji', value: '✍️', bgColor: '#EC4899' },
+      content:
+        'ช่วยเขียนแคปชั่น/โพสต์สำหรับโซเชียลมีเดีย หัวข้อ: [ระบุหัวข้อ]\nกลุ่มเป้าหมาย: [ระบุกลุ่มเป้าหมาย]\nโทนภาษา: เป็นกันเอง อ่านง่าย น่าสนใจ พร้อม Call-to-Action และแฮชแท็กที่เกี่ยวข้อง 5 คำ',
+    },
+    {
+      id: 'prompt-image',
+      name: 'สร้างภาพ AI',
+      icon: { type: 'emoji', value: '🎨', bgColor: '#8B5CF6' },
+      content:
+        'Create a detailed, high-resolution image prompt in English for:\nSubject: [อธิบายสิ่งที่ต้องการ]\nStyle: cinematic lighting, ultra-detailed, photorealistic\nComposition: wide shot, shallow depth of field\nAspect ratio: 16:9',
+    },
+    {
+      id: 'prompt-code',
+      name: 'ช่วยเขียนและแก้โค้ด',
+      icon: { type: 'emoji', value: '💻', bgColor: '#0EA5E9' },
+      content:
+        'คุณเป็น Senior Software Engineer ช่วยตรวจสอบและปรับปรุงโค้ดด้านล่างนี้ พร้อมอธิบายสาเหตุของปัญหาและแนวทางแก้ไขทีละขั้นตอน:\n\n```\n[วางโค้ดที่นี่]\n```',
+    },
+    {
+      id: 'prompt-translate',
+      name: 'แปลและเกลาภาษา',
+      icon: { type: 'emoji', value: '🌐', bgColor: '#10B981' },
+      content:
+        'ช่วยแปลข้อความต่อไปนี้เป็นภาษา [ไทย / อังกฤษ] โดยปรับสำนวนให้เป็นธรรมชาติ สละสลวย และเหมาะกับการใช้งานระดับมืออาชีพ:\n\n[วางข้อความที่นี่]',
+    },
+  ],
+};
 
 export const DEFAULT_FAVORITES: FavoritesBoxData = {
   title: 'เครื่องมือโปรด (Favorites)',
