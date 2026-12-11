@@ -123,6 +123,12 @@ type EditingTarget =
   | { kind: 'favorites'; tool: ToolItem | null }
   | { kind: 'category'; categoryId: string; tool: ToolItem | null };
 
+type PendingDeleteAction =
+  | { kind: 'favorite-tool'; toolId: string; label: string }
+  | { kind: 'category-tool'; categoryId: string; toolId: string; label: string }
+  | { kind: 'category-box'; categoryId: string; label: string; toolCount: number }
+  | { kind: 'prompt'; promptId: string; label: string };
+
 const App: React.FC = () => {
   const initial = loadStoredData();
   const [favorites, setFavorites] = useState<FavoritesBoxData>(initial.favorites);
@@ -137,6 +143,7 @@ const App: React.FC = () => {
     isOpen: false,
     prompt: null,
   });
+  const [pendingDelete, setPendingDelete] = useState<PendingDeleteAction | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -157,6 +164,18 @@ const App: React.FC = () => {
     const timer = window.setTimeout(() => setStatusNotice(null), 4000);
     return () => window.clearTimeout(timer);
   }, [statusNotice]);
+
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const handleCaptureEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setPendingDelete(null);
+      }
+    };
+    window.addEventListener('keydown', handleCaptureEscape, true);
+    return () => window.removeEventListener('keydown', handleCaptureEscape, true);
+  }, [pendingDelete]);
 
   const isFavoritesEditing = editAll || Boolean(editingBoxIds['favorites']);
   const isPromptsEditing = editAll || Boolean(editingBoxIds['prompts']);
@@ -312,12 +331,100 @@ const App: React.FC = () => {
     setStatusNotice({ type: 'success', message: `บันทึก Prompt "${savedPrompt.name}" เรียบร้อยแล้ว` });
   };
 
+  const requestDeleteFavoriteTool = (toolId: string) => {
+    const target = favorites.tools.find((t) => t.id === toolId);
+    setPendingDelete({
+      kind: 'favorite-tool',
+      toolId,
+      label: target?.name || 'รายการนี้',
+    });
+  };
+
+  const requestDeleteCategoryTool = (categoryId: string, toolId: string) => {
+    const category = categories.find((c) => c.id === categoryId);
+    const target = category?.tools.find((t) => t.id === toolId);
+    setPendingDelete({
+      kind: 'category-tool',
+      categoryId,
+      toolId,
+      label: target?.name || 'รายการนี้',
+    });
+  };
+
+  const requestDeleteCategoryBox = (category: CategoryBox) => {
+    setPendingDelete({
+      kind: 'category-box',
+      categoryId: category.id,
+      label: category.title || 'กล่องนี้',
+      toolCount: category.tools.length,
+    });
+  };
+
+  const requestDeletePrompt = (promptId: string) => {
+    const target = promptsBox.prompts.find((p) => p.id === promptId);
+    setPendingDelete({
+      kind: 'prompt',
+      promptId,
+      label: target?.name || 'Prompt นี้',
+    });
+  };
+
+  const handleConfirmDelete = () => {
+    if (!pendingDelete) return;
+
+    if (pendingDelete.kind === 'favorite-tool') {
+      handleDeleteFavoriteTool(pendingDelete.toolId);
+      setStatusNotice({ type: 'success', message: `ลบ "${pendingDelete.label}" แล้ว` });
+    } else if (pendingDelete.kind === 'category-tool') {
+      handleDeleteCategoryTool(pendingDelete.categoryId, pendingDelete.toolId);
+      setStatusNotice({ type: 'success', message: `ลบ "${pendingDelete.label}" แล้ว` });
+    } else if (pendingDelete.kind === 'category-box') {
+      handleDeleteCategoryBox(pendingDelete.categoryId);
+      setStatusNotice({ type: 'success', message: `ลบกล่อง "${pendingDelete.label}" แล้ว` });
+    } else if (pendingDelete.kind === 'prompt') {
+      handleDeletePrompt(pendingDelete.promptId);
+      setStatusNotice({ type: 'success', message: `ลบ Prompt "${pendingDelete.label}" แล้ว` });
+    }
+
+    setPendingDelete(null);
+  };
+
   const handleDeletePrompt = (promptId: string) => {
     setPromptsBox((prev) => ({
       ...prev,
       prompts: prev.prompts.filter((p) => p.id !== promptId),
     }));
     setPromptTarget({ isOpen: false, prompt: null });
+  };
+
+  const handleDuplicatePrompt = (sourcePrompt: PromptItem, openAfterCopy = true) => {
+    const clonedPrompt: PromptItem = {
+      id: `prompt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: sourcePrompt.name.endsWith('(สำเนา)')
+        ? sourcePrompt.name
+        : `${sourcePrompt.name} (สำเนา)`,
+      content: sourcePrompt.content,
+      icon: { ...sourcePrompt.icon },
+    };
+
+    setPromptsBox((prev) => {
+      const idx = prev.prompts.findIndex((p) => p.id === sourcePrompt.id);
+      if (idx === -1) {
+        return { ...prev, prompts: [...prev.prompts, clonedPrompt] };
+      }
+      const next = [...prev.prompts];
+      next.splice(idx + 1, 0, clonedPrompt);
+      return { ...prev, prompts: next };
+    });
+
+    setStatusNotice({
+      type: 'success',
+      message: `คัดลอก "${sourcePrompt.name}" เพื่อดัดแปลงแล้ว`,
+    });
+
+    if (openAfterCopy) {
+      setPromptTarget({ isOpen: true, prompt: clonedPrompt });
+    }
   };
 
   const handleMovePrompt = (index: number, direction: -1 | 1) => {
@@ -691,7 +798,7 @@ const App: React.FC = () => {
                 >
                   <button
                     type="button"
-                    onClick={() => handleDeleteFavoriteTool(tool.id)}
+                    onClick={() => requestDeleteFavoriteTool(tool.id)}
                     className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow z-10"
                     title={`ลบ ${tool.name}`}
                     aria-label={`ลบ ${tool.name}`}
@@ -869,7 +976,7 @@ const App: React.FC = () => {
                 >
                   <button
                     type="button"
-                    onClick={() => handleDeletePrompt(prompt.id)}
+                    onClick={() => requestDeletePrompt(prompt.id)}
                     className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow z-10"
                     title={`ลบ ${prompt.name}`}
                     aria-label={`ลบ ${prompt.name}`}
@@ -898,7 +1005,7 @@ const App: React.FC = () => {
                     </span>
                   </button>
 
-                  <div className="flex items-center justify-center gap-1.5 mt-2">
+                  <div className="flex items-center justify-center gap-1 mt-2">
                     <button
                       type="button"
                       disabled={index === 0}
@@ -908,6 +1015,18 @@ const App: React.FC = () => {
                       aria-label="เลื่อนซ้าย"
                     >
                       ←
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDuplicatePrompt(prompt, true)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-400/25 hover:bg-cyan-400/40 text-cyan-100 border border-cyan-300/30 text-xs font-medium whitespace-nowrap"
+                      title="คัดลอกไอคอน ชื่อ และข้อมูลด้านในเพื่อดัดแปลง"
+                      aria-label={`คัดลอก ${prompt.name} เพื่อดัดแปลง`}
+                    >
+                      <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                      </svg>
+                      <span>คัดลอก</span>
                     </button>
                     <button
                       type="button"
@@ -968,9 +1087,9 @@ const App: React.FC = () => {
               onAddTool={() =>
                 setEditorTarget({ kind: 'category', categoryId: category.id, tool: null })
               }
-              onDeleteTool={(toolId) => handleDeleteCategoryTool(category.id, toolId)}
+              onDeleteTool={(toolId) => requestDeleteCategoryTool(category.id, toolId)}
               onMoveTool={(index, dir) => handleMoveCategoryTool(category.id, index, dir)}
-              onDeleteBox={() => handleDeleteCategoryBox(category.id)}
+              onDeleteBox={() => requestDeleteCategoryBox(category)}
             />
           ))}
         </div>
@@ -993,9 +1112,9 @@ const App: React.FC = () => {
         onDelete={(toolId) => {
           if (!editorTarget) return;
           if (editorTarget.kind === 'favorites') {
-            handleDeleteFavoriteTool(toolId);
+            requestDeleteFavoriteTool(toolId);
           } else {
-            handleDeleteCategoryTool(editorTarget.categoryId, toolId);
+            requestDeleteCategoryTool(editorTarget.categoryId, toolId);
           }
         }}
       />
@@ -1007,8 +1126,79 @@ const App: React.FC = () => {
         initialPrompt={promptTarget.prompt}
         onClose={() => setPromptTarget({ isOpen: false, prompt: null })}
         onSave={handleSavePrompt}
-        onDelete={handleDeletePrompt}
+        onDuplicate={(clonedPrompt) => {
+          setPromptsBox((prev) => ({
+            ...prev,
+            prompts: [...prev.prompts, clonedPrompt],
+          }));
+          setPromptTarget({ isOpen: false, prompt: null });
+          setStatusNotice({
+            type: 'success',
+            message: `สร้างสำเนา "${clonedPrompt.name}" เรียบร้อยแล้ว`,
+          });
+        }}
+        onDelete={requestDeletePrompt}
       />
+
+      {/* Delete Confirmation Modal */}
+      {pendingDelete && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4"
+          onClick={() => setPendingDelete(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-confirm-title"
+        >
+          <div
+            className="w-full max-w-sm bg-white text-slate-900 rounded-2xl shadow-2xl border border-slate-200 p-6 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+              </div>
+              <div className="min-w-0">
+                <h3 id="delete-confirm-title" className="text-lg font-bold text-slate-900">
+                  {pendingDelete.kind === 'favorite-tool' && 'ยืนยันการลบเครื่องมือโปรด?'}
+                  {pendingDelete.kind === 'category-tool' && 'ยืนยันการลบเครื่องมือ?'}
+                  {pendingDelete.kind === 'category-box' && 'ยืนยันการลบกล่องหมวดหมู่?'}
+                  {pendingDelete.kind === 'prompt' && 'ยืนยันการลบ Prompt?'}
+                </h3>
+                <p className="text-sm text-slate-600 mt-1 break-words">
+                  {pendingDelete.kind === 'favorite-tool' &&
+                    `คุณต้องการลบ "${pendingDelete.label}" ออกจากเครื่องมือโปรดใช่หรือไม่`}
+                  {pendingDelete.kind === 'category-tool' &&
+                    `คุณต้องการลบ "${pendingDelete.label}" ออกจากกล่องนี้ใช่หรือไม่`}
+                  {pendingDelete.kind === 'category-box' &&
+                    `คุณต้องการลบกล่อง "${pendingDelete.label}"${
+                      pendingDelete.toolCount > 0 ? ` (มี ${pendingDelete.toolCount} รายการอยู่ด้านใน)` : ''
+                    } ใช่หรือไม่`}
+                  {pendingDelete.kind === 'prompt' &&
+                    `คุณต้องการลบ Prompt "${pendingDelete.label}" และเนื้อหาด้านในทั้งหมดใช่หรือไม่`}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                className="px-4 py-2 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700 transition-colors"
+              >
+                ยืนยันการลบ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Reset Confirmation Modal */}
       {showResetConfirm && (

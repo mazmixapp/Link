@@ -9,6 +9,7 @@ interface PromptModalProps {
   initialPrompt: PromptItem | null; // null means creating a new prompt
   onClose: () => void;
   onSave: (prompt: PromptItem) => void;
+  onDuplicate?: (prompt: PromptItem) => void;
   onDelete?: (promptId: string) => void;
 }
 
@@ -68,6 +69,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
   initialPrompt,
   onClose,
   onSave,
+  onDuplicate,
   onDelete,
 }) => {
   const [name, setName] = useState('');
@@ -210,6 +212,22 @@ export const PromptModal: React.FC<PromptModalProps> = ({
       icon,
     };
     onSave(savedPrompt);
+  };
+
+  const handleDuplicateCurrent = () => {
+    if (!onDuplicate) return;
+    const trimmedName = name.trim() || 'Prompt';
+    const nextName =
+      initialPrompt && trimmedName === initialPrompt.name
+        ? `${trimmedName} (สำเนา)`
+        : trimmedName;
+    const clonedPrompt: PromptItem = {
+      id: `prompt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: nextName,
+      content,
+      icon: { ...icon },
+    };
+    onDuplicate(clonedPrompt);
   };
 
   return (
@@ -521,8 +539,8 @@ export const PromptModal: React.FC<PromptModalProps> = ({
           </div>
 
           {/* Footer Buttons */}
-          <div className="flex items-center justify-between pt-3 border-t border-slate-200">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-200">
+            <div className="flex items-center gap-2">
               {initialPrompt && onDelete && (
                 <button
                   type="button"
@@ -532,8 +550,21 @@ export const PromptModal: React.FC<PromptModalProps> = ({
                   ลบ Prompt นี้
                 </button>
               )}
+              {initialPrompt && onDuplicate && (
+                <button
+                  type="button"
+                  onClick={handleDuplicateCurrent}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-cyan-700 bg-cyan-50 hover:bg-cyan-100 border border-cyan-200 transition-colors whitespace-nowrap"
+                  title="คัดลอกไอคอน ชื่อ และเนื้อหานี้สร้างเป็นอันใหม่เพื่อดัดแปลง"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                  </svg>
+                  <span>ทำสำเนาเพื่อดัดแปลง</span>
+                </button>
+              )}
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 ml-auto">
               <button
                 type="button"
                 onClick={onClose}
