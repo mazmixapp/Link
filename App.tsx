@@ -63,16 +63,18 @@ function sanitizePromptsList(rawPrompts: unknown): PromptItem[] | null {
   if (!Array.isArray(rawPrompts)) return null;
   const sanitized: PromptItem[] = [];
   for (const item of rawPrompts) {
-    if (!item || typeof item !== 'object') return null;
+    if (!item || typeof item !== 'object') continue;
     const p = item as Record<string, unknown>;
-    if (typeof p.name !== 'string') return null;
+    const rawName = typeof p.name === 'string' ? p.name : typeof p.title === 'string' ? p.title : '';
+    const rawContent = typeof p.content === 'string' ? p.content : typeof p.text === 'string' ? p.text : '';
+    if (!rawName.trim() && !rawContent.trim()) continue;
     const icon: IconConfig = isValidIconConfig(p.icon)
       ? p.icon
       : { type: 'emoji', value: '📝', bgColor: '#4F46E5' };
     sanitized.push({
       id: typeof p.id === 'string' && p.id ? p.id : `prompt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      name: p.name.trim() || 'Prompt',
-      content: typeof p.content === 'string' ? p.content : '',
+      name: rawName.trim() || 'Prompt',
+      content: rawContent,
       icon,
     });
   }
@@ -146,7 +148,7 @@ const App: React.FC = () => {
   const [pendingDelete, setPendingDelete] = useState<PendingDeleteAction | null>(null);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
-  const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'warning' | 'error'; message: string } | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   // Persist to localStorage whenever data changes
@@ -155,13 +157,16 @@ const App: React.FC = () => {
       const payload: StoredWorkspaceData = { favorites, categories, promptsBox };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
-      // Ignore quota errors
+      setStatusNotice({
+        type: 'warning',
+        message: 'พื้นที่เก็บข้อมูลในเบราว์เซอร์เต็ม ข้อมูลบางส่วนอาจไม่ถูกบันทึกหลังรีเฟรช (ลองลดขนาดรูปไอคอนหรือส่งออกไฟล์เก็บไว้)',
+      });
     }
   }, [favorites, categories, promptsBox]);
 
   useEffect(() => {
     if (!statusNotice) return;
-    const timer = window.setTimeout(() => setStatusNotice(null), 4000);
+    const timer = window.setTimeout(() => setStatusNotice(null), 6000);
     return () => window.clearTimeout(timer);
   }, [statusNotice]);
 
@@ -456,7 +461,7 @@ const App: React.FC = () => {
   const handleExportData = () => {
     try {
       const exportPayload = {
-        version: 1,
+        version: 2,
         exportedAt: new Date().toISOString(),
         favorites,
         categories,
@@ -466,15 +471,18 @@ const App: React.FC = () => {
       const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      const today = new Date();
-      const dateStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const now = new Date();
+      const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}-${String(now.getMinutes()).padStart(2, '0')}-${String(now.getSeconds()).padStart(2, '0')}`;
       link.href = url;
       link.download = `best-ai-tools-${dateStr}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-      setStatusNotice({ type: 'success', message: 'ส่งออกไฟล์ข้อมูล (.json) เรียบร้อยแล้ว' });
+      setStatusNotice({
+        type: 'success',
+        message: `ส่งออกไฟล์เรียบร้อยแล้ว (โปรด ${favorites.tools.length} · หมวดหมู่ ${categories.length} · Prompt ${promptsBox.prompts.length} รายการ)`,
+      });
     } catch {
       setStatusNotice({ type: 'error', message: 'ไม่สามารถส่งออกไฟล์ได้ กรุณาลองใหม่อีกครั้ง' });
     }
@@ -486,8 +494,9 @@ const App: React.FC = () => {
     if (!file) return;
 
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text) as Record<string, unknown>;
+      const rawText = await file.text();
+      const cleanText = rawText.replace(/^\uFEFF/, '').trim();
+      const parsed = JSON.parse(cleanText) as Record<string, unknown>;
 
       if (!parsed || typeof parsed !== 'object') {
         throw new Error('Invalid format');
@@ -495,61 +504,99 @@ const App: React.FC = () => {
 
       const rawFav = parsed.favorites as Record<string, unknown> | undefined;
       const rawCats = parsed.categories;
+      const rawPromptsContainer =
+        parsed.promptsBox ?? parsed.promptBox ?? parsed.prompts;
 
-      if (!rawFav || typeof rawFav !== 'object' || !Array.isArray(rawCats)) {
-        throw new Error('Missing favorites or categories');
-      }
+      let nextFavorites = favorites;
+      let nextCategories = categories;
+      let importedTools = false;
 
-      const favTools = sanitizeToolsList(rawFav.tools);
-      if (!favTools) {
-        throw new Error('Invalid favorites tools');
-      }
-
-      const nextFavorites: FavoritesBoxData = {
-        title: typeof rawFav.title === 'string' && rawFav.title.trim() ? rawFav.title : DEFAULT_FAVORITES.title,
-        subtitle: typeof rawFav.subtitle === 'string' ? rawFav.subtitle : DEFAULT_FAVORITES.subtitle,
-        tools: favTools,
-      };
-
-      const nextCategories: CategoryBox[] = [];
-      for (const item of rawCats) {
-        if (!item || typeof item !== 'object') {
-          throw new Error('Invalid category');
+      if (rawFav && typeof rawFav === 'object' && Array.isArray(rawCats)) {
+        const favTools = sanitizeToolsList(rawFav.tools);
+        if (!favTools) {
+          throw new Error('Invalid favorites tools');
         }
-        const cat = item as Record<string, unknown>;
-        const catTools = sanitizeToolsList(cat.tools);
-        if (!catTools || typeof cat.title !== 'string') {
-          throw new Error('Invalid category tools');
-        }
-        nextCategories.push({
-          id: typeof cat.id === 'string' && cat.id ? cat.id : `cat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          title: cat.title.trim() || 'หมวดหมู่',
-          tools: catTools,
-        });
-      }
 
-      if (nextCategories.length === 0) {
-        throw new Error('Empty categories');
+        nextFavorites = {
+          title: typeof rawFav.title === 'string' && rawFav.title.trim() ? rawFav.title : DEFAULT_FAVORITES.title,
+          subtitle: typeof rawFav.subtitle === 'string' ? rawFav.subtitle : DEFAULT_FAVORITES.subtitle,
+          tools: favTools,
+        };
+
+        const builtCategories: CategoryBox[] = [];
+        for (const item of rawCats) {
+          if (!item || typeof item !== 'object') {
+            throw new Error('Invalid category');
+          }
+          const cat = item as Record<string, unknown>;
+          const catTools = sanitizeToolsList(cat.tools);
+          if (!catTools || typeof cat.title !== 'string') {
+            throw new Error('Invalid category tools');
+          }
+          builtCategories.push({
+            id: typeof cat.id === 'string' && cat.id ? cat.id : `cat-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            title: cat.title.trim() || 'หมวดหมู่',
+            tools: catTools,
+          });
+        }
+
+        if (builtCategories.length === 0) {
+          throw new Error('Empty categories');
+        }
+        nextCategories = builtCategories;
+        importedTools = true;
       }
 
       let nextPromptsBox = promptsBox;
-      if (parsed.promptsBox && typeof parsed.promptsBox === 'object') {
-        const rawPromptsObj = parsed.promptsBox as Record<string, unknown>;
-        const importedPrompts = sanitizePromptsList(rawPromptsObj.prompts);
-        if (!importedPrompts) {
-          throw new Error('Invalid prompts');
+      let hasPromptsInFile = false;
+
+      if (rawPromptsContainer && typeof rawPromptsContainer === 'object') {
+        if (Array.isArray(rawPromptsContainer)) {
+          const importedPrompts = sanitizePromptsList(rawPromptsContainer);
+          if (!importedPrompts) {
+            throw new Error('Invalid prompts array');
+          }
+          nextPromptsBox = {
+            title: promptsBox.title || DEFAULT_PROMPTS.title,
+            subtitle: promptsBox.subtitle || DEFAULT_PROMPTS.subtitle,
+            prompts: importedPrompts,
+          };
+          hasPromptsInFile = true;
+        } else {
+          const rawPromptsObj = rawPromptsContainer as Record<string, unknown>;
+          const importedPrompts = sanitizePromptsList(rawPromptsObj.prompts);
+          if (!importedPrompts) {
+            throw new Error('Invalid prompts object');
+          }
+          nextPromptsBox = {
+            title:
+              typeof rawPromptsObj.title === 'string' && rawPromptsObj.title.trim()
+                ? rawPromptsObj.title
+                : DEFAULT_PROMPTS.title,
+            subtitle:
+              typeof rawPromptsObj.subtitle === 'string'
+                ? rawPromptsObj.subtitle
+                : DEFAULT_PROMPTS.subtitle,
+            prompts: importedPrompts,
+          };
+          hasPromptsInFile = true;
         }
-        nextPromptsBox = {
-          title:
-            typeof rawPromptsObj.title === 'string' && rawPromptsObj.title.trim()
-              ? rawPromptsObj.title
-              : DEFAULT_PROMPTS.title,
-          subtitle:
-            typeof rawPromptsObj.subtitle === 'string'
-              ? rawPromptsObj.subtitle
-              : DEFAULT_PROMPTS.subtitle,
-          prompts: importedPrompts,
+      }
+
+      if (!importedTools && !hasPromptsInFile) {
+        throw new Error('No recognizable data in file');
+      }
+
+      let storageFailed = false;
+      try {
+        const payload: StoredWorkspaceData = {
+          favorites: nextFavorites,
+          categories: nextCategories,
+          promptsBox: nextPromptsBox,
         };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } catch {
+        storageFailed = true;
       }
 
       setFavorites(nextFavorites);
@@ -557,7 +604,24 @@ const App: React.FC = () => {
       setPromptsBox(nextPromptsBox);
       setEditAll(false);
       setEditingBoxIds({});
-      setStatusNotice({ type: 'success', message: 'นำเข้าข้อมูลเรียบร้อยแล้ว' });
+
+      if (storageFailed) {
+        setStatusNotice({
+          type: 'warning',
+          message: `นำเข้าข้อมูลแล้ว (Prompt ${nextPromptsBox.prompts.length} รายการ) แต่พื้นที่เบราว์เซอร์เต็ม ข้อมูลอาจไม่ถูกบันทึกหลังรีเฟรช`,
+        });
+      } else if (!hasPromptsInFile) {
+        setStatusNotice({
+          type: 'warning',
+          message:
+            'นำเข้าเครื่องมือแล้ว แต่ไม่พบข้อมูล "รวม Prompt" ในไฟล์นี้ (ไฟล์อาจถูกส่งออกจากหน้าเว็บเวอร์ชันเก่า หรือยังไม่ได้กดอัปเดตหน้าเว็บ)',
+        });
+      } else {
+        setStatusNotice({
+          type: 'success',
+          message: `นำเข้าข้อมูลเรียบร้อยแล้ว (โปรด ${nextFavorites.tools.length} · หมวดหมู่ ${nextCategories.length} · Prompt ${nextPromptsBox.prompts.length} รายการ)`,
+        });
+      }
     } catch {
       setStatusNotice({
         type: 'error',
@@ -704,6 +768,8 @@ const App: React.FC = () => {
             className={`mb-5 px-4 py-3 rounded-xl border text-sm font-semibold flex items-center justify-between gap-3 backdrop-blur-md shadow-md ${
               statusNotice.type === 'success'
                 ? 'bg-emerald-500/20 border-emerald-300/40 text-emerald-100'
+                : statusNotice.type === 'warning'
+                ? 'bg-amber-500/25 border-amber-300/50 text-amber-100'
                 : 'bg-red-500/25 border-red-300/50 text-red-100'
             }`}
           >
