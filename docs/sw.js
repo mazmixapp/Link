@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ai-tools-cache-v4';
+const CACHE_NAME = 'ai-tools-cache-v6';
 const urlsToCache = [
   './',
   './index.html',

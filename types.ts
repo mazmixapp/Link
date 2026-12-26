@@ -28,10 +28,12 @@ export interface PromptItem {
   name: string;
   content: string;
   icon: IconConfig;
+  updatedAt?: string;
 }
 
 export interface PromptsBoxData {
   title: string;
   subtitle: string;
   prompts: PromptItem[];
+  updatedAt?: string;
 }

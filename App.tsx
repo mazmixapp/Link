@@ -6,6 +6,8 @@ import { ToolIconRenderer } from './components/ToolIconRenderer';
 import { ToolEditorModal } from './components/ToolEditorModal';
 import { PromptModal } from './components/PromptModal';
 
+declare const __APP_BUILD_TIME__: string | undefined;
+
 const STORAGE_KEY = 'best_ai_tools_custom_data_v1';
 
 interface StoredWorkspaceData {
@@ -76,6 +78,7 @@ function sanitizePromptsList(rawPrompts: unknown): PromptItem[] | null {
       name: rawName.trim() || 'Prompt',
       content: rawContent,
       icon,
+      ...(typeof p.updatedAt === 'string' && p.updatedAt ? { updatedAt: p.updatedAt } : {}),
     });
   }
   return sanitized;
@@ -150,19 +153,61 @@ const App: React.FC = () => {
   const [avatarError, setAvatarError] = useState(false);
   const [statusNotice, setStatusNotice] = useState<{ type: 'success' | 'warning' | 'error'; message: string } | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const workspaceRef = useRef<StoredWorkspaceData>({ favorites, categories, promptsBox });
+  workspaceRef.current = { favorites, categories, promptsBox };
 
-  // Persist to localStorage whenever data changes
-  useEffect(() => {
+  const persistWorkspaceNow = (next: StoredWorkspaceData): boolean => {
+    workspaceRef.current = next;
     try {
-      const payload: StoredWorkspaceData = { favorites, categories, promptsBox };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      return true;
     } catch {
       setStatusNotice({
         type: 'warning',
         message: 'พื้นที่เก็บข้อมูลในเบราว์เซอร์เต็ม ข้อมูลบางส่วนอาจไม่ถูกบันทึกหลังรีเฟรช (ลองลดขนาดรูปไอคอนหรือส่งออกไฟล์เก็บไว้)',
       });
+      return false;
     }
+  };
+
+  // Persist to localStorage whenever data changes
+  useEffect(() => {
+    persistWorkspaceNow({ favorites, categories, promptsBox });
   }, [favorites, categories, promptsBox]);
+
+  // Keep workspace synced if modified in another browser tab
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue) as Partial<StoredWorkspaceData>;
+        if (
+          parsed &&
+          parsed.favorites &&
+          Array.isArray(parsed.favorites.tools) &&
+          Array.isArray(parsed.categories)
+        ) {
+          const nextPromptsBox =
+            parsed.promptsBox && Array.isArray(parsed.promptsBox.prompts)
+              ? parsed.promptsBox
+              : DEFAULT_PROMPTS;
+          const nextWorkspace: StoredWorkspaceData = {
+            favorites: parsed.favorites,
+            categories: parsed.categories,
+            promptsBox: nextPromptsBox,
+          };
+          workspaceRef.current = nextWorkspace;
+          setFavorites(nextWorkspace.favorites);
+          setCategories(nextWorkspace.categories);
+          setPromptsBox(nextWorkspace.promptsBox);
+        }
+      } catch {
+        // Ignore malformed cross-tab updates
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   useEffect(() => {
     if (!statusNotice) return;
@@ -206,19 +251,23 @@ const App: React.FC = () => {
     }
   };
 
-  const getFormattedDate = () => {
-    const today = new Date();
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    const day = String(today.getDate()).padStart(2, '0');
-    return `${year}/${month}/${day}`;
+  const getBuildDate = () => {
+    if (typeof __APP_BUILD_TIME__ === 'string' && __APP_BUILD_TIME__) {
+      const parsed = new Date(__APP_BUILD_TIME__);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+    }
+    return new Date();
   };
 
-  const getYearMonth = () => {
-    const today = new Date();
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    return `${year}/${month}`;
+  const getFormattedDateTime = () => {
+    const date = getBuildDate();
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    const hours = String(date.getHours()).padStart(2, '0');
+    const minutes = String(date.getMinutes()).padStart(2, '0');
+    const seconds = String(date.getSeconds()).padStart(2, '0');
+    return `${year}/${month}/${day} ${hours}:${minutes}:${seconds}`;
   };
 
   // --- Favorites Handlers ---
@@ -322,18 +371,37 @@ const App: React.FC = () => {
   };
 
   // --- Prompts Handlers ---
+  const commitPromptsBoxUpdate = (updater: (prev: PromptsBoxData) => PromptsBoxData): PromptsBoxData => {
+    const current = workspaceRef.current;
+    const basePromptsBox = current.promptsBox;
+    const updatedPromptsBox: PromptsBoxData = {
+      ...updater(basePromptsBox),
+      updatedAt: new Date().toISOString(),
+    };
+    persistWorkspaceNow({
+      ...current,
+      promptsBox: updatedPromptsBox,
+    });
+    setPromptsBox(updatedPromptsBox);
+    return updatedPromptsBox;
+  };
+
   const handleSavePrompt = (savedPrompt: PromptItem) => {
-    setPromptsBox((prev) => {
-      const exists = prev.prompts.some((p) => p.id === savedPrompt.id);
+    const stampedPrompt: PromptItem = {
+      ...savedPrompt,
+      updatedAt: savedPrompt.updatedAt || new Date().toISOString(),
+    };
+    commitPromptsBoxUpdate((prev) => {
+      const exists = prev.prompts.some((p) => p.id === stampedPrompt.id);
       return {
         ...prev,
         prompts: exists
-          ? prev.prompts.map((p) => (p.id === savedPrompt.id ? savedPrompt : p))
-          : [...prev.prompts, savedPrompt],
+          ? prev.prompts.map((p) => (p.id === stampedPrompt.id ? stampedPrompt : p))
+          : [...prev.prompts, stampedPrompt],
       };
     });
     setPromptTarget({ isOpen: false, prompt: null });
-    setStatusNotice({ type: 'success', message: `บันทึก Prompt "${savedPrompt.name}" เรียบร้อยแล้ว` });
+    setStatusNotice({ type: 'success', message: `บันทึก Prompt "${stampedPrompt.name}" เรียบร้อยแล้ว` });
   };
 
   const requestDeleteFavoriteTool = (toolId: string) => {
@@ -366,7 +434,7 @@ const App: React.FC = () => {
   };
 
   const requestDeletePrompt = (promptId: string) => {
-    const target = promptsBox.prompts.find((p) => p.id === promptId);
+    const target = workspaceRef.current.promptsBox.prompts.find((p) => p.id === promptId);
     setPendingDelete({
       kind: 'prompt',
       promptId,
@@ -395,7 +463,7 @@ const App: React.FC = () => {
   };
 
   const handleDeletePrompt = (promptId: string) => {
-    setPromptsBox((prev) => ({
+    commitPromptsBoxUpdate((prev) => ({
       ...prev,
       prompts: prev.prompts.filter((p) => p.id !== promptId),
     }));
@@ -410,9 +478,10 @@ const App: React.FC = () => {
         : `${sourcePrompt.name} (สำเนา)`,
       content: sourcePrompt.content,
       icon: { ...sourcePrompt.icon },
+      updatedAt: new Date().toISOString(),
     };
 
-    setPromptsBox((prev) => {
+    commitPromptsBoxUpdate((prev) => {
       const idx = prev.prompts.findIndex((p) => p.id === sourcePrompt.id);
       if (idx === -1) {
         return { ...prev, prompts: [...prev.prompts, clonedPrompt] };
@@ -433,7 +502,7 @@ const App: React.FC = () => {
   };
 
   const handleMovePrompt = (index: number, direction: -1 | 1) => {
-    setPromptsBox((prev) => {
+    commitPromptsBoxUpdate((prev) => {
       const next = [...prev.prompts];
       const targetIndex = index + direction;
       if (targetIndex < 0 || targetIndex >= next.length) return prev;
@@ -444,6 +513,11 @@ const App: React.FC = () => {
   };
 
   const handleResetDefaults = () => {
+    workspaceRef.current = {
+      favorites: DEFAULT_FAVORITES,
+      categories: DEFAULT_CATEGORIES,
+      promptsBox: DEFAULT_PROMPTS,
+    };
     setFavorites(DEFAULT_FAVORITES);
     setCategories(DEFAULT_CATEGORIES);
     setPromptsBox(DEFAULT_PROMPTS);
@@ -460,12 +534,28 @@ const App: React.FC = () => {
 
   const handleExportData = () => {
     try {
+      const current = workspaceRef.current;
+      const exportPrompts: PromptItem[] = Array.isArray(current.promptsBox?.prompts)
+        ? current.promptsBox.prompts.map((p) => ({
+            id: p.id,
+            name: p.name,
+            content: typeof p.content === 'string' ? p.content : '',
+            icon: p.icon,
+            ...(p.updatedAt ? { updatedAt: p.updatedAt } : {}),
+          }))
+        : [];
+      const exportPromptsBox: PromptsBoxData = {
+        title: current.promptsBox?.title || DEFAULT_PROMPTS.title,
+        subtitle: current.promptsBox?.subtitle ?? DEFAULT_PROMPTS.subtitle,
+        updatedAt: current.promptsBox?.updatedAt || new Date().toISOString(),
+        prompts: exportPrompts,
+      };
       const exportPayload = {
         version: 2,
         exportedAt: new Date().toISOString(),
-        favorites,
-        categories,
-        promptsBox,
+        favorites: current.favorites,
+        categories: current.categories,
+        promptsBox: exportPromptsBox,
       };
       const jsonString = JSON.stringify(exportPayload, null, 2);
       const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
@@ -481,7 +571,7 @@ const App: React.FC = () => {
       URL.revokeObjectURL(url);
       setStatusNotice({
         type: 'success',
-        message: `ส่งออกไฟล์เรียบร้อยแล้ว (โปรด ${favorites.tools.length} · หมวดหมู่ ${categories.length} · Prompt ${promptsBox.prompts.length} รายการ)`,
+        message: `ส่งออกไฟล์เรียบร้อยแล้ว (โปรด ${current.favorites.tools.length} · หมวดหมู่ ${current.categories.length} · Prompt ${exportPrompts.length} รายการ รวมที่เขียนใหม่และแก้ไขล่าสุด)`,
       });
     } catch {
       setStatusNotice({ type: 'error', message: 'ไม่สามารถส่งออกไฟล์ได้ กรุณาลองใหม่อีกครั้ง' });
@@ -578,6 +668,9 @@ const App: React.FC = () => {
                 ? rawPromptsObj.subtitle
                 : DEFAULT_PROMPTS.subtitle,
             prompts: importedPrompts,
+            ...(typeof rawPromptsObj.updatedAt === 'string' && rawPromptsObj.updatedAt
+              ? { updatedAt: rawPromptsObj.updatedAt }
+              : {}),
           };
           hasPromptsInFile = true;
         }
@@ -587,13 +680,15 @@ const App: React.FC = () => {
         throw new Error('No recognizable data in file');
       }
 
+      const payload: StoredWorkspaceData = {
+        favorites: nextFavorites,
+        categories: nextCategories,
+        promptsBox: nextPromptsBox,
+      };
+      workspaceRef.current = payload;
+
       let storageFailed = false;
       try {
-        const payload: StoredWorkspaceData = {
-          favorites: nextFavorites,
-          categories: nextCategories,
-          promptsBox: nextPromptsBox,
-        };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       } catch {
         storageFailed = true;
@@ -664,15 +759,15 @@ const App: React.FC = () => {
 
       <main className="container mx-auto px-4 sm:px-6 lg:px-8 py-12 relative z-0">
         <div className="text-center mb-8 pt-6 sm:pt-0">
-          <span className="inline-block bg-green-400 text-green-900 text-xs font-bold px-4 py-1 rounded-full mb-4">
-            อัปเดตล่าสุด: {getFormattedDate()}
+          <span className="inline-block bg-green-400 text-green-900 text-xs font-bold px-4 py-1 rounded-full mb-4 tabular-nums">
+            อัปเดตล่าสุด: {getFormattedDateTime()}
           </span>
           <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight">
             เพิ่มประสิทธิภาพการทำงานด้วย
             <br />
-            <span className="text-cyan-300">
+            <span className="text-cyan-300 tabular-nums">
               The Best Ai{'\u00A0\u00A0\u00A0'}
-              {getYearMonth()}
+              <span className="inline-block whitespace-nowrap">{getFormattedDateTime()}</span>
             </span>
           </h1>
         </div>
@@ -967,7 +1062,7 @@ const App: React.FC = () => {
                     type="text"
                     value={promptsBox.title}
                     onChange={(e) =>
-                      setPromptsBox((prev) => ({ ...prev, title: e.target.value }))
+                      commitPromptsBoxUpdate((prev) => ({ ...prev, title: e.target.value }))
                     }
                     placeholder="ชื่อหัวข้อกล่องรวม Prompt"
                     aria-label="แก้ไขชื่อหัวข้อกล่องรวม Prompt"
@@ -977,7 +1072,7 @@ const App: React.FC = () => {
                     type="text"
                     value={promptsBox.subtitle}
                     onChange={(e) =>
-                      setPromptsBox((prev) => ({ ...prev, subtitle: e.target.value }))
+                      commitPromptsBoxUpdate((prev) => ({ ...prev, subtitle: e.target.value }))
                     }
                     placeholder="คำอธิบายย่อย"
                     aria-label="แก้ไขคำอธิบายกล่องรวม Prompt"
@@ -1193,14 +1288,18 @@ const App: React.FC = () => {
         onClose={() => setPromptTarget({ isOpen: false, prompt: null })}
         onSave={handleSavePrompt}
         onDuplicate={(clonedPrompt) => {
-          setPromptsBox((prev) => ({
+          const stampedClone: PromptItem = {
+            ...clonedPrompt,
+            updatedAt: clonedPrompt.updatedAt || new Date().toISOString(),
+          };
+          commitPromptsBoxUpdate((prev) => ({
             ...prev,
-            prompts: [...prev.prompts, clonedPrompt],
+            prompts: [...prev.prompts, stampedClone],
           }));
           setPromptTarget({ isOpen: false, prompt: null });
           setStatusNotice({
             type: 'success',
-            message: `สร้างสำเนา "${clonedPrompt.name}" เรียบร้อยแล้ว`,
+            message: `สร้างสำเนา "${stampedClone.name}" เรียบร้อยแล้ว`,
           });
         }}
         onDelete={requestDeletePrompt}

@@ -210,6 +210,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
       name: trimmedName,
       content,
       icon,
+      updatedAt: new Date().toISOString(),
     };
     onSave(savedPrompt);
   };
@@ -226,6 +227,7 @@ export const PromptModal: React.FC<PromptModalProps> = ({
       name: nextName,
       content,
       icon: { ...icon },
+      updatedAt: new Date().toISOString(),
     };
     onDuplicate(clonedPrompt);
   };
