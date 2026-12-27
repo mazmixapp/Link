@@ -5,6 +5,7 @@ import { DEFAULT_CATEGORIES, DEFAULT_FAVORITES, DEFAULT_PROMPTS } from './defaul
 import { ToolIconRenderer } from './components/ToolIconRenderer';
 import { ToolEditorModal } from './components/ToolEditorModal';
 import { PromptModal } from './components/PromptModal';
+import { reorderList, useLongPressDrag } from './hooks/useLongPressDrag';
 
 declare const __APP_BUILD_TIME__: string | undefined;
 
@@ -294,12 +295,15 @@ const App: React.FC = () => {
 
   const handleMoveFavoriteTool = (index: number, direction: -1 | 1) => {
     setFavorites((prev) => {
-      const next = [...prev.tools];
-      const targetIndex = index + direction;
-      if (targetIndex < 0 || targetIndex >= next.length) return prev;
-      const [moved] = next.splice(index, 1);
-      next.splice(targetIndex, 0, moved);
-      return { ...prev, tools: next };
+      const next = reorderList(prev.tools, index, index + direction);
+      return next === prev.tools ? prev : { ...prev, tools: next };
+    });
+  };
+
+  const handleReorderFavoriteTool = (fromIndex: number, toIndex: number) => {
+    setFavorites((prev) => {
+      const next = reorderList(prev.tools, fromIndex, toIndex);
+      return next === prev.tools ? prev : { ...prev, tools: next };
     });
   };
 
@@ -345,12 +349,22 @@ const App: React.FC = () => {
     setCategories((prev) =>
       prev.map((cat) => {
         if (cat.id !== categoryId) return cat;
-        const next = [...cat.tools];
-        const targetIndex = index + direction;
-        if (targetIndex < 0 || targetIndex >= next.length) return cat;
-        const [moved] = next.splice(index, 1);
-        next.splice(targetIndex, 0, moved);
-        return { ...cat, tools: next };
+        const next = reorderList(cat.tools, index, index + direction);
+        return next === cat.tools ? cat : { ...cat, tools: next };
+      })
+    );
+  };
+
+  const handleReorderCategoryTool = (
+    categoryId: string,
+    fromIndex: number,
+    toIndex: number
+  ) => {
+    setCategories((prev) =>
+      prev.map((cat) => {
+        if (cat.id !== categoryId) return cat;
+        const next = reorderList(cat.tools, fromIndex, toIndex);
+        return next === cat.tools ? cat : { ...cat, tools: next };
       })
     );
   };
@@ -503,14 +517,49 @@ const App: React.FC = () => {
 
   const handleMovePrompt = (index: number, direction: -1 | 1) => {
     commitPromptsBoxUpdate((prev) => {
-      const next = [...prev.prompts];
-      const targetIndex = index + direction;
-      if (targetIndex < 0 || targetIndex >= next.length) return prev;
-      const [moved] = next.splice(index, 1);
-      next.splice(targetIndex, 0, moved);
-      return { ...prev, prompts: next };
+      const next = reorderList(prev.prompts, index, index + direction);
+      return next === prev.prompts ? prev : { ...prev, prompts: next };
     });
   };
+
+  const handleReorderPrompt = (fromIndex: number, toIndex: number) => {
+    commitPromptsBoxUpdate((prev) => {
+      const next = reorderList(prev.prompts, fromIndex, toIndex);
+      return next === prev.prompts ? prev : { ...prev, prompts: next };
+    });
+  };
+
+  const { dragState, startLongPress, shouldSuppressClick } = useLongPressDrag({
+    onReorder: (scope, fromIndex, toIndex) => {
+      if (scope === 'favorites') {
+        handleReorderFavoriteTool(fromIndex, toIndex);
+      } else if (scope === 'prompts') {
+        handleReorderPrompt(fromIndex, toIndex);
+      } else if (scope.startsWith('category:')) {
+        const categoryId = scope.slice('category:'.length);
+        handleReorderCategoryTool(categoryId, fromIndex, toIndex);
+      }
+    },
+  });
+
+  const draggedPreviewItem: { name: string; icon: IconConfig } | null = (() => {
+    if (!dragState) return null;
+    if (dragState.scope === 'favorites') {
+      const tool = favorites.tools[dragState.fromIndex];
+      return tool ? { name: tool.name, icon: tool.icon } : null;
+    }
+    if (dragState.scope === 'prompts') {
+      const prompt = promptsBox.prompts[dragState.fromIndex];
+      return prompt ? { name: prompt.name, icon: prompt.icon } : null;
+    }
+    if (dragState.scope.startsWith('category:')) {
+      const categoryId = dragState.scope.slice('category:'.length);
+      const category = categories.find((c) => c.id === categoryId);
+      const tool = category?.tools[dragState.fromIndex];
+      return tool ? { name: tool.name, icon: tool.icon } : null;
+    }
+    return null;
+  })();
 
   const handleResetDefaults = () => {
     workspaceRef.current = {
@@ -950,17 +999,42 @@ const App: React.FC = () => {
             </button>
           </header>
 
+          {isFavoritesEditing && favorites.tools.length > 1 && (
+            <p className="text-xs text-amber-200/90 font-medium mb-3">
+              กดค้างที่ปุ่มเพื่อลากย้ายตำแหน่งได้
+            </p>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 text-center">
-            {favorites.tools.map((tool, index) =>
-              isFavoritesEditing ? (
+            {favorites.tools.map((tool, index) => {
+              const isBeingDragged =
+                dragState?.scope === 'favorites' && dragState.fromIndex === index;
+              const isDropTarget =
+                dragState?.scope === 'favorites' &&
+                dragState.overIndex === index &&
+                dragState.fromIndex !== index;
+
+              return isFavoritesEditing ? (
                 <div
                   key={tool.id}
-                  className="relative flex flex-col items-center justify-start p-4 bg-white/15 border border-amber-300/40 rounded-xl group"
+                  data-drag-scope="favorites"
+                  data-drag-index={index}
+                  onPointerDown={(e) => startLongPress('favorites', index, tool.name, e)}
+                  onContextMenu={(e) => e.preventDefault()}
+                  className={`relative flex flex-col items-center justify-start p-4 bg-white/15 border rounded-xl transition-all select-none cursor-grab active:cursor-grabbing group ${
+                    isBeingDragged
+                      ? 'opacity-35 scale-95 border-dashed border-amber-300'
+                      : isDropTarget
+                      ? 'border-amber-300 ring-2 ring-amber-300 bg-amber-400/20 scale-[1.04] shadow-lg'
+                      : 'border-amber-300/40'
+                  }`}
+                  title="แตะเพื่อแก้ไข หรือกดค้างเพื่อลากย้ายตำแหน่ง"
                 >
                   <button
                     type="button"
+                    data-no-drag="true"
                     onClick={() => requestDeleteFavoriteTool(tool.id)}
-                    className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow z-10"
+                    className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow z-10 cursor-pointer"
                     title={`ลบ ${tool.name}`}
                     aria-label={`ลบ ${tool.name}`}
                   >
@@ -971,12 +1045,15 @@ const App: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => setEditorTarget({ kind: 'favorites', tool })}
-                    className="flex flex-col items-center w-full focus:outline-none"
+                    onClick={() => {
+                      if (shouldSuppressClick()) return;
+                      setEditorTarget({ kind: 'favorites', tool });
+                    }}
+                    className="flex flex-col items-center w-full focus:outline-none cursor-inherit"
                     title={`แก้ไข ${tool.name}`}
                   >
                     <div className="relative mb-3">
-                      <ToolIconRenderer icon={tool.icon} name={tool.name} className="w-14 h-14 drop-shadow-md" />
+                      <ToolIconRenderer icon={tool.icon} name={tool.name} className="w-14 h-14 drop-shadow-md pointer-events-none" />
                       <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-amber-400 text-slate-950 flex items-center justify-center shadow">
                         <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
@@ -988,12 +1065,12 @@ const App: React.FC = () => {
                     </span>
                   </button>
 
-                  <div className="flex items-center justify-center gap-1.5 mt-2">
+                  <div className="flex items-center justify-center gap-1.5 mt-2" data-no-drag="true">
                     <button
                       type="button"
                       disabled={index === 0}
                       onClick={() => handleMoveFavoriteTool(index, -1)}
-                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs"
+                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs cursor-pointer"
                       title="เลื่อนซ้าย"
                       aria-label="เลื่อนซ้าย"
                     >
@@ -1003,7 +1080,7 @@ const App: React.FC = () => {
                       type="button"
                       disabled={index === favorites.tools.length - 1}
                       onClick={() => handleMoveFavoriteTool(index, 1)}
-                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs"
+                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs cursor-pointer"
                       title="เลื่อนขวา"
                       aria-label="เลื่อนขวา"
                     >
@@ -1027,8 +1104,8 @@ const App: React.FC = () => {
                     {tool.name}
                   </span>
                 </a>
-              )
-            )}
+              );
+            })}
 
             {isFavoritesEditing && (
               <button
@@ -1128,17 +1205,42 @@ const App: React.FC = () => {
             </div>
           </header>
 
+          {isPromptsEditing && promptsBox.prompts.length > 1 && (
+            <p className="text-xs text-cyan-200/90 font-medium mb-3">
+              กดค้างที่ปุ่มเพื่อลากย้ายตำแหน่งได้
+            </p>
+          )}
+
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 text-center">
-            {promptsBox.prompts.map((prompt, index) =>
-              isPromptsEditing ? (
+            {promptsBox.prompts.map((prompt, index) => {
+              const isBeingDragged =
+                dragState?.scope === 'prompts' && dragState.fromIndex === index;
+              const isDropTarget =
+                dragState?.scope === 'prompts' &&
+                dragState.overIndex === index &&
+                dragState.fromIndex !== index;
+
+              return isPromptsEditing ? (
                 <div
                   key={prompt.id}
-                  className="relative flex flex-col items-center justify-start p-4 bg-white/15 border border-cyan-300/40 rounded-xl group"
+                  data-drag-scope="prompts"
+                  data-drag-index={index}
+                  onPointerDown={(e) => startLongPress('prompts', index, prompt.name, e)}
+                  onContextMenu={(e) => e.preventDefault()}
+                  className={`relative flex flex-col items-center justify-start p-4 bg-white/15 border rounded-xl transition-all select-none cursor-grab active:cursor-grabbing group ${
+                    isBeingDragged
+                      ? 'opacity-35 scale-95 border-dashed border-cyan-300'
+                      : isDropTarget
+                      ? 'border-cyan-300 ring-2 ring-cyan-300 bg-cyan-400/20 scale-[1.04] shadow-lg'
+                      : 'border-cyan-300/40'
+                  }`}
+                  title="แตะเพื่อแก้ไข หรือกดค้างเพื่อลากย้ายตำแหน่ง"
                 >
                   <button
                     type="button"
+                    data-no-drag="true"
                     onClick={() => requestDeletePrompt(prompt.id)}
-                    className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow z-10"
+                    className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow z-10 cursor-pointer"
                     title={`ลบ ${prompt.name}`}
                     aria-label={`ลบ ${prompt.name}`}
                   >
@@ -1149,12 +1251,15 @@ const App: React.FC = () => {
 
                   <button
                     type="button"
-                    onClick={() => setPromptTarget({ isOpen: true, prompt })}
-                    className="flex flex-col items-center w-full focus:outline-none"
+                    onClick={() => {
+                      if (shouldSuppressClick()) return;
+                      setPromptTarget({ isOpen: true, prompt });
+                    }}
+                    className="flex flex-col items-center w-full focus:outline-none cursor-inherit"
                     title={`เปิดแก้ไข ${prompt.name}`}
                   >
                     <div className="relative mb-3">
-                      <ToolIconRenderer icon={prompt.icon} name={prompt.name} className="w-14 h-14 drop-shadow-md" />
+                      <ToolIconRenderer icon={prompt.icon} name={prompt.name} className="w-14 h-14 drop-shadow-md pointer-events-none" />
                       <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-cyan-400 text-slate-950 flex items-center justify-center shadow">
                         <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
@@ -1166,12 +1271,12 @@ const App: React.FC = () => {
                     </span>
                   </button>
 
-                  <div className="flex items-center justify-center gap-1 mt-2">
+                  <div className="flex items-center justify-center gap-1 mt-2" data-no-drag="true">
                     <button
                       type="button"
                       disabled={index === 0}
                       onClick={() => handleMovePrompt(index, -1)}
-                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs"
+                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs cursor-pointer"
                       title="เลื่อนซ้าย"
                       aria-label="เลื่อนซ้าย"
                     >
@@ -1180,7 +1285,7 @@ const App: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleDuplicatePrompt(prompt, true)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-400/25 hover:bg-cyan-400/40 text-cyan-100 border border-cyan-300/30 text-xs font-medium whitespace-nowrap"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-400/25 hover:bg-cyan-400/40 text-cyan-100 border border-cyan-300/30 text-xs font-medium whitespace-nowrap cursor-pointer"
                       title="คัดลอกไอคอน ชื่อ และข้อมูลด้านในเพื่อดัดแปลง"
                       aria-label={`คัดลอก ${prompt.name} เพื่อดัดแปลง`}
                     >
@@ -1193,7 +1298,7 @@ const App: React.FC = () => {
                       type="button"
                       disabled={index === promptsBox.prompts.length - 1}
                       onClick={() => handleMovePrompt(index, 1)}
-                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs"
+                      className="px-2 py-0.5 rounded bg-white/15 hover:bg-white/25 text-white disabled:opacity-30 text-xs cursor-pointer"
                       title="เลื่อนขวา"
                       aria-label="เลื่อนขวา"
                     >
@@ -1216,8 +1321,8 @@ const App: React.FC = () => {
                     {prompt.name}
                   </span>
                 </button>
-              )
-            )}
+              );
+            })}
 
             <button
               type="button"
@@ -1240,6 +1345,9 @@ const App: React.FC = () => {
               category={category}
               isEditing={editAll || Boolean(editingBoxIds[category.id])}
               canDeleteBox={categories.length > 1}
+              dragState={dragState}
+              onStartLongPress={startLongPress}
+              shouldSuppressClick={shouldSuppressClick}
               onToggleEdit={() => toggleBoxEditing(category.id)}
               onTitleChange={(newTitle) => handleCategoryTitleChange(category.id, newTitle)}
               onEditTool={(tool) =>
@@ -1401,6 +1509,26 @@ const App: React.FC = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Floating Drag Preview */}
+      {dragState && draggedPreviewItem && (
+        <div
+          aria-hidden="true"
+          style={{
+            transform: `translate3d(${dragState.pointerX}px, ${dragState.pointerY}px, 0) translate(-50%, -50%)`,
+          }}
+          className="fixed top-0 left-0 z-[70] pointer-events-none flex flex-col items-center justify-center px-4 py-3 rounded-2xl bg-slate-900/90 text-white border-2 border-amber-300 shadow-2xl scale-105 backdrop-blur-md"
+        >
+          <ToolIconRenderer
+            icon={draggedPreviewItem.icon}
+            name={draggedPreviewItem.name}
+            className="w-12 h-12 drop-shadow-md mb-1.5"
+          />
+          <span className="text-xs font-bold whitespace-nowrap max-w-[140px] truncate">
+            {draggedPreviewItem.name}
+          </span>
         </div>
       )}
     </div>

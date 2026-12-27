@@ -1,11 +1,15 @@
 import React from 'react';
 import type { CategoryBox, ToolItem } from '../types';
 import { ToolIconRenderer } from './ToolIconRenderer';
+import type { ActiveDragState } from '../hooks/useLongPressDrag';
 
 interface CategoryCardProps {
   category: CategoryBox;
   isEditing: boolean;
   canDeleteBox: boolean;
+  dragState: ActiveDragState | null;
+  onStartLongPress: (scope: string, index: number, label: string, e: React.PointerEvent<HTMLElement>) => void;
+  shouldSuppressClick: () => boolean;
   onToggleEdit: () => void;
   onTitleChange: (newTitle: string) => void;
   onEditTool: (tool: ToolItem) => void;
@@ -19,6 +23,9 @@ const CategoryCard: React.FC<CategoryCardProps> = ({
   category,
   isEditing,
   canDeleteBox,
+  dragState,
+  onStartLongPress,
+  shouldSuppressClick,
   onToggleEdit,
   onTitleChange,
   onEditTool,
@@ -27,6 +34,9 @@ const CategoryCard: React.FC<CategoryCardProps> = ({
   onMoveTool,
   onDeleteBox,
 }) => {
+  const dragScope = `category:${category.id}`;
+  const isBoxDragging = dragState?.scope === dragScope;
+
   return (
     <div
       className={`bg-white/95 backdrop-blur-sm rounded-2xl shadow-lg p-5 transition-all ${
@@ -87,18 +97,40 @@ const CategoryCard: React.FC<CategoryCardProps> = ({
         </div>
       </header>
 
+      {isEditing && category.tools.length > 1 && (
+        <p className="text-[11px] text-indigo-600/80 font-medium mb-3">
+          กดค้างที่ปุ่มเพื่อลากย้ายตำแหน่งได้
+        </p>
+      )}
+
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-center">
-        {category.tools.map((tool, index) =>
-          isEditing ? (
+        {category.tools.map((tool, index) => {
+          const isBeingDragged = isBoxDragging && dragState.fromIndex === index;
+          const isDropTarget =
+            isBoxDragging && dragState.overIndex === index && dragState.fromIndex !== index;
+
+          return isEditing ? (
             <div
               key={tool.id}
-              className="relative flex flex-col items-center justify-start p-2.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-indigo-400 transition-colors group"
+              data-drag-scope={dragScope}
+              data-drag-index={index}
+              onPointerDown={(e) => onStartLongPress(dragScope, index, tool.name, e)}
+              onContextMenu={(e) => e.preventDefault()}
+              className={`relative flex flex-col items-center justify-start p-2.5 rounded-xl bg-slate-50 border transition-all select-none cursor-grab active:cursor-grabbing group ${
+                isBeingDragged
+                  ? 'opacity-35 scale-95 border-dashed border-indigo-400'
+                  : isDropTarget
+                  ? 'border-indigo-500 ring-2 ring-indigo-400 bg-indigo-50 scale-[1.04] shadow-md'
+                  : 'border-slate-200 hover:border-indigo-400'
+              }`}
+              title="แตะเพื่อแก้ไข หรือกดค้างเพื่อลากย้ายตำแหน่ง"
             >
               {/* Delete button */}
               <button
                 type="button"
+                data-no-drag="true"
                 onClick={() => onDeleteTool(tool.id)}
-                className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow-sm transition-colors z-10"
+                className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-500 hover:bg-red-600 text-white flex items-center justify-center shadow-sm transition-colors z-10 cursor-pointer"
                 title={`ลบ ${tool.name}`}
                 aria-label={`ลบ ${tool.name}`}
               >
@@ -110,12 +142,15 @@ const CategoryCard: React.FC<CategoryCardProps> = ({
               {/* Clickable main area to edit */}
               <button
                 type="button"
-                onClick={() => onEditTool(tool)}
-                className="flex flex-col items-center w-full focus:outline-none"
+                onClick={() => {
+                  if (shouldSuppressClick()) return;
+                  onEditTool(tool);
+                }}
+                className="flex flex-col items-center w-full focus:outline-none cursor-inherit"
                 title={`แก้ไข ${tool.name}`}
               >
                 <div className="relative mb-2">
-                  <ToolIconRenderer icon={tool.icon} name={tool.name} className="w-12 h-12" />
+                  <ToolIconRenderer icon={tool.icon} name={tool.name} className="w-12 h-12 pointer-events-none" />
                   <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow">
                     <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
@@ -128,12 +163,12 @@ const CategoryCard: React.FC<CategoryCardProps> = ({
               </button>
 
               {/* Reorder controls */}
-              <div className="flex items-center justify-center gap-1 mt-1.5">
+              <div className="flex items-center justify-center gap-1 mt-1.5" data-no-drag="true">
                 <button
                   type="button"
                   disabled={index === 0}
                   onClick={() => onMoveTool(index, -1)}
-                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-30 text-[11px]"
+                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-30 text-[11px] cursor-pointer"
                   title="เลื่อนซ้าย"
                   aria-label="เลื่อนซ้าย"
                 >
@@ -143,7 +178,7 @@ const CategoryCard: React.FC<CategoryCardProps> = ({
                   type="button"
                   disabled={index === category.tools.length - 1}
                   onClick={() => onMoveTool(index, 1)}
-                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-30 text-[11px]"
+                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-30 text-[11px] cursor-pointer"
                   title="เลื่อนขวา"
                   aria-label="เลื่อนขวา"
                 >
@@ -165,8 +200,8 @@ const CategoryCard: React.FC<CategoryCardProps> = ({
                 {tool.name}
               </span>
             </a>
-          )
-        )}
+          );
+        })}
 
         {isEditing && (
           <button
